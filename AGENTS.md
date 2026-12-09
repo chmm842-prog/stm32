@@ -2,11 +2,11 @@
 
 1. 读本文件，重点看 §9「当前状态」。
 
-2. 读 `docs/00_system_design_spec.md`（设计基线 v1.0）。
+2. 读 `docs/00_system_design_spec.md`（设计基线 v1.0.1，工具链修订版）。
 
 3. 看进度：`git log --oneline -20`、`git tag`、`git status`。
 
-4. 跑主机单测，确认现在是绿的（命令见 §4）。
+4. 若根目录 `CMakeLists.txt` 与 `tests/` 测试骨架已存在，跑主机单测确认是绿的（命令见 §4）；若工程骨架尚未创建，记录“测试入口待建立”，不要把不存在的测试入口当作失败。
 
 5. 用一两句话向用户复述本次目标和打算改哪些文件，用户确认后再动手。
 
@@ -36,7 +36,7 @@ STM32F407VET6 + FreeRTOS 的阀门 / 流量闭环测控原型：真实步进电�
 
 | **类别** | **默认做法** |
 |---|---|
-| CI、CMake、`.vscode/` 配置、Python 工具脚本、mock、测试框架、文档骨架 | AI 可以直接写 |
+| CI、主机测试 CMake、CubeIDE 生成 Make 工程的 CI 接入、Python 工具脚本、mock、测试框架、文档骨架 | AI 可以直接写 |
 | 单元测试用例 | AI 可以写，用户审阅 |
 | 核心模块：`protocol/` 的 Modbus 与 CAN 状态机、`control/` 的 PID / 补步 / NE43、`storage/` 的 A/B 引擎、`app/` 的状态机与看门狗、`hal_bsp/` 的 RS485 驱动与 TIM5 中断 | **用户自己写**。AI 给接口设计、伪代码、审查意见，指出 bug 和缺的测试。用户说“直接写”时才写，并在提交信息末尾加一行 `AI-assisted: yes` |
 | `docs/debug_logs/`、README 实测数据、简历描述 | 事实由用户提供，AI 只整理和润色 |
@@ -49,15 +49,13 @@ STM32F407VET6 + FreeRTOS 的阀门 / 流量闭环测控原型：真实步进电�
 
 - 硬件：STM32F407VET6 开发板（型号待填）、ST-Link、TMC2209 + 42 双出轴步进 + 24V 电源、AS5047P 或 MT6816、SP3485、TJA1050 + USB-CAN、V/I 模块 + 150Ω 采样电阻、W25Q64、双常闭急停、光电限位、逻辑分析仪、USB-TTL、掉电测试副板。
 
-- 工具：VS Code + STM32CubeMX（只做配置和代码生成，Toolchain = CMake）+ STM32CubeCLT；VS Code 扩展：ST 官方 STM32 扩展、CMake Tools、C/C++、Cortex-Debug；另有 PulseView、VOFA+、Modbus Poll / QModMaster、Python（pyserial、pymodbus）。详见规范 §6。
+- 工具：STM32CubeIDE 1.19.0（内置 CubeMX；固件使用 IDE 管理的 GNU Make 构建）+ STM32CubeProgrammer；主机测试使用 GCC + CMake + Ninja + Unity；另有 PulseView、VOFA+、Modbus Poll / QModMaster、Python（pyserial、pymodbus）。详见规范 §6。
 
 ```bash
 
-# 固件（在 firmware/ 下）
+# 固件：在 STM32CubeIDE 1.19.0 中执行 Project > Build Project；首次工程生成后，根据 Console 实测结果确定 GNU Make 命令。
 
-cmake --preset Debug && cmake --build --preset Debug
-
-# 主机单测（仓库根目录）
+# 主机单测（仓库根目录；仅当 CMakeLists.txt 和 tests/ 骨架已创建后执行）
 
 cmake -S . -B build/host -G Ninja && cmake --build build/host && ctest --test-dir build/host --output-on-failure
 ```
@@ -67,7 +65,7 @@ cmake -S . -B build/host -G Ninja && cmake --build build/host && ctest --test-di
 ```text
 AGENTS.md  README.md  CMakeLists.txt（只用于主机单测）  .github/workflows/ci.yml
 docs/      00 规范 · 01 硬件图与接线 · 02 Modbus 寄存器表 · debug_logs/
-firmware/  CubeMX 工程（firmware.ioc，CMake）
+firmware/  STM32CubeIDE 1.19.0 工程（firmware.ioc、.project、.cproject；IDE 管理的 GNU Make 构建）
            Core/ Drivers/ Middlewares/   生成代码，只改 USER CODE 区
            hal_bsp/                      板级封装（HAL/LL）
            control/ protocol/ storage/ sim/   纯 C，可在 PC 上单测
@@ -144,7 +142,7 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 
 - 更新日期：2026-12-09
 
-- 阶段：第 1 周第 1 天；规范 v1.0 已定稿；还没有写代码。
+- 阶段：开发前准备；系统设计基线修订为 v1.0.1（工具链已选择 STM32CubeIDE 1.19.0 + 内置 CubeMX + IDE 管理的 GNU Make）；尚未创建 STM32 工程、尚未写代码。
 
 - 已完成：
 
@@ -174,7 +172,7 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 
   3. BOR Level 3 + 截图
 
-  4. CubeMX 建 CMake 工程 → VS Code 编译、下载、调试 → TIM5_CH2 输出 1kHz 方波核对时钟
+  4. 使用 STM32CubeIDE 1.19.0 内置 CubeMX 创建 STM32F407VET6 工程；由 IDE 管理 GNU Make 构建，ST-Link 下载/调试；TIM5_CH2 输出 1kHz 方波核对时钟
 
   5. CI 两个 job 变绿
 
@@ -184,13 +182,13 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 
   8. RS485 LL 驱动 + 逻辑分析仪波形 → 打标签 `v0.1-w1`
 
-- 阻塞：`docs/bootstrap` 已完成最终 v1.0 与 AGENTS.md 同步；等待审阅分支差异并由用户决定是否合并 `main`。合并前不以 `main` 上的旧规范开展固件编码；本地 `git status` 与主机单测仍待核验。硬件验收可继续。
+- 阻塞：本次工具链变更（v1.0.1）需经文档分支 PR 审阅并合并到 `main`；合并前不按新工具链生成固件工程。本地仓库同步状态尚未确认；主机测试骨架尚未建立，不能提前运行测试。硬件验收可继续。
 
-- 上次会话做了什么：完成项目 Space 初始化与只读仓库核验；创建 GitHub `docs/bootstrap` 分支，并同步最终系统设计规范 v1.0 与 AGENTS.md。规范同步提交 `be3c7d8`，AGENTS 同步提交 `a2398f3`；回读确认规范与上传原文一致。`main` 未修改，固件代码和硬件状态未修改。
+- 上次会话做了什么：GitHub PR #1 已将系统设计规范 v1.0 与 AGENTS.md 合并至 `main`（merge commit `c897c68`）。用户确认采用 STM32CubeIDE 1.19.0 + 内置 CubeMX + IDE 管理 GNU Make；本次正在建立 v1.0.1 工具链修订，不修改固件代码、硬件配置和控制架构。
 
 ## 10. 会话收尾清单
 
-- [ ] 主机单测通过；固件能编译（不能的话写明原因）
+- [ ] 若测试骨架已建立，主机单测通过；若未建立，明确记录“待建立”；固件仅在 CubeIDE 工程创建后验证编译（不能的话写明原因）
 
 - [ ] 提交信息包含“验证：”行；AI 写的核心代码带 `AI-assisted: yes`
 
