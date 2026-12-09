@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.20)
+project(valve_hil_host_tests C)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+option(ENABLE_STRICT_WARNINGS "Treat project warnings as errors" ON)
+
+add_library(project_warnings INTERFACE)
+if(ENABLE_STRICT_WARNINGS)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(project_warnings INTERFACE
+            -Wall -Wextra -Wpedantic -Werror -Wdouble-promotion)
+    endif()
+endif()
+
+add_library(modbus_rtu
+    firmware/protocol/modbus_rtu.c
+)
+target_include_directories(modbus_rtu PUBLIC firmware/protocol)
+target_link_libraries(modbus_rtu PRIVATE project_warnings)
+
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unity/src/unity.c")
+    message(FATAL_ERROR "Unity submodule missing. Run: git submodule update --init --recursive")
+endif()
+
+add_library(unity tests/unity/src/unity.c)
+target_include_directories(unity PUBLIC tests/unity/src)
+target_link_libraries(unity PRIVATE project_warnings)
+
+enable_testing()
+add_executable(test_modbus_rtu tests/test_modbus_rtu.c)
+target_link_libraries(test_modbus_rtu PRIVATE modbus_rtu unity project_warnings)
+add_test(NAME test_modbus_rtu COMMAND test_modbus_rtu)
