@@ -25,9 +25,7 @@ uint16_t mb_rtu_crc16(const uint8_t *data, size_t length)
     size_t index;
     uint8_t bit;
 
-    if ((data == NULL) && (length != 0U)) {
-        return 0U;
-    }
+    if ((data == NULL) && (length != 0U)) return 0U;
     for (index = 0U; index < length; ++index) {
         crc ^= (uint16_t)data[index];
         for (bit = 0U; bit < 8U; ++bit) {
@@ -61,14 +59,10 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
     received_crc = (uint16_t)((uint16_t)adu[adu_length - 2U] |
                     ((uint16_t)adu[adu_length - 1U] << 8U));
     calculated_crc = mb_rtu_crc16(adu, adu_length - 2U);
-    if (received_crc != calculated_crc) {
-        return MB_RTU_PARSE_BAD_CRC;
-    }
+    if (received_crc != calculated_crc) return MB_RTU_PARSE_BAD_CRC;
 
     broadcast = (adu[0] == MB_RTU_BROADCAST_ADDRESS);
-    if (!broadcast && (adu[0] != local_slave_address)) {
-        return MB_RTU_PARSE_IGNORE;
-    }
+    if (!broadcast && (adu[0] != local_slave_address)) return MB_RTU_PARSE_IGNORE;
 
     function_code = adu[1];
     if ((function_code == MB_FC_READ_COILS) ||
@@ -109,9 +103,10 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
     end_address = (uint32_t)start_address + (uint32_t)quantity;
     if (end_address > 65536UL) return MB_RTU_PARSE_ADDRESS_OVERFLOW;
 
-    /* The current specification supplies a register map, not a coil map. */
+    /* Register and coil maps are separate; only check the register map here. */
     if ((register_count != 0U) &&
         (function_code != MB_FC_READ_COILS) &&
+        (function_code != MB_FC_WRITE_COIL) &&
         ((start_address < register_start) ||
          (end_address > ((uint32_t)register_start + register_count)))) {
         return MB_RTU_PARSE_BAD_VALUE;
