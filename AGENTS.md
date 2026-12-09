@@ -184,9 +184,9 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 
   8. RS485 LL 驱动 + 逻辑分析仪波形 → 打标签 `v0.1-w1`
 
-- 阻塞：`docs/bootstrap` 正在同步最终 v1.0 与 AGENTS.md；同步完成后需审阅分支差异，再由用户决定是否合并 `main`。合并前不以 `main` 上的旧规范开展固件编码；本地 `git status` 与主机单测仍待核验。硬件验收可继续。
+- 阻塞：`docs/bootstrap` 已完成最终 v1.0 与 AGENTS.md 同步；等待审阅分支差异并由用户决定是否合并 `main`。合并前不以 `main` 上的旧规范开展固件编码；本地 `git status` 与主机单测仍待核验。硬件验收可继续。
 
-- 上次会话做了什么：完成项目 Space 初始化与只读仓库核验；创建 GitHub `docs/bootstrap` 文档初始化分支；正在将 Space 中的最终系统设计规范 v1.0 与 AGENTS.md 同步到该分支；`main` 未修改，固件代码和硬件状态未修改。
+- 上次会话做了什么：完成项目 Space 初始化与只读仓库核验；创建 GitHub `docs/bootstrap` 分支，并同步最终系统设计规范 v1.0 与 AGENTS.md。规范同步提交 `be3c7d8`，AGENTS 同步提交 `a2398f3`；回读确认规范与上传原文一致。`main` 未修改，固件代码和硬件状态未修改。
 
 ## 10. 会话收尾清单
 
