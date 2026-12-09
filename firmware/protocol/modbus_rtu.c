@@ -13,10 +13,22 @@
 #define MB_EXCEPTION_FUNCTION    0x01U
 #define MB_EXCEPTION_ADDRESS     0x02U
 #define MB_EXCEPTION_VALUE       0x03U
+#define MB_RTU_NORMAL_READ_OVERHEAD   5U
+#define MB_RTU_NORMAL_WRITE_ADU_SIZE  8U
+#define MB_RTU_MAX_COIL_QUANTITY      2000U
+#define MB_RTU_MAX_READ_REG_QUANTITY  125U
+#define MB_RTU_MAX_WRITE_REG_QUANTITY 123U
+#define MB_RTU_ADDRESS_SPACE_SIZE     65536UL
 
 static uint16_t mb_read_u16_be(const uint8_t *data)
 {
     return (uint16_t)(((uint16_t)data[0] << 8U) | (uint16_t)data[1]);
+}
+
+static void mb_write_u16_be(uint8_t *data, uint16_t value)
+{
+    data[0] = (uint8_t)(value >> 8U);
+    data[1] = (uint8_t)(value & 0x00FFU);
 }
 
 static bool mb_function_is_write(uint8_t function_code)
@@ -180,4 +192,123 @@ size_t mb_rtu_build_exception_response(
     response_adu[3] = (uint8_t)(crc & 0xFFU);
     response_adu[4] = (uint8_t)(crc >> 8U);
     return MB_RTU_EXCEPTION_ADU_SIZE;
+}
+
+size_t mb_rtu_build_response(
+    const mb_rtu_request_t *request,
+    const mb_rtu_response_data_t *response_data,
+    uint8_t *response_adu,
+    size_t response_capacity)
+{
+    size_t byte_count = 0U;
+    size_t response_length;
+    uint32_t end_address;
+    uint16_t crc;
+    size_t index;
+
+    if ((request == NULL) || (response_adu == NULL) || request->is_broadcast ||
+        !mb_rtu_is_unicast_address(request->slave_address)) {
+        return 0U;
+    }
+
+    switch (request->function_code) {
+    case MB_FC_READ_COILS:
+        if ((request->quantity == 0U) || (request->quantity > MB_RTU_MAX_COIL_QUANTITY) ||
+            (response_data == NULL) || (response_data->coil_bits == NULL)) {
+            return 0U;
+        }
+        byte_count = ((size_t)request->quantity + 7U) / 8U;
+        if (response_data->coil_data_length < byte_count) return 0U;
+        response_length = byte_count + MB_RTU_NORMAL_READ_OVERHEAD;
+        break;
+
+    case MB_FC_READ_HOLDING:
+    case MB_FC_READ_INPUT:
+        if ((request->quantity == 0U) || (request->quantity > MB_RTU_MAX_READ_REG_QUANTITY) ||
+            (response_data == NULL) || (response_data->register_values == NULL) ||
+            (response_data->register_value_count < request->quantity)) {
+            return 0U;
+        }
+        byte_count = (size_t)request->quantity * 2U;
+        response_length = byte_count + MB_RTU_NORMAL_READ_OVERHEAD;
+        break;
+
+    case MB_FC_WRITE_COIL:
+        if ((request->quantity != 1U) ||
+            ((request->write_value != 0x0000U) && (request->write_value != 0xFF00U))) {
+            return 0U;
+        }
+        response_length = MB_RTU_NORMAL_WRITE_ADU_SIZE;
+        break;
+
+    case MB_FC_WRITE_REGISTER:
+        if (request->quantity != 1U) return 0U;
+        response_length = MB_RTU_NORMAL_WRITE_ADU_SIZE;
+        break;
+
+    case MB_FC_WRITE_REGISTERS:
+        if ((request->quantity == 0U) || (request->quantity > MB_RTU_MAX_WRITE_REG_QUANTITY) ||
+            (request->write_data == NULL) ||
+            (request->write_byte_count != (uint8_t)(request->quantity * 2U))) {
+            return 0U;
+        }
+        response_length = MB_RTU_NORMAL_WRITE_ADU_SIZE;
+        break;
+
+    default:
+        return 0U;
+    }
+
+    if ((request->function_code == MB_FC_READ_COILS) ||
+        (request->function_code == MB_FC_READ_HOLDING) ||
+        (request->function_code == MB_FC_READ_INPUT) ||
+        (request->function_code == MB_FC_WRITE_REGISTERS)) {
+        end_address = (uint32_t)request->start_address + (uint32_t)request->quantity;
+        if (end_address > MB_RTU_ADDRESS_SPACE_SIZE) return 0U;
+    }
+    if (response_capacity < response_length) return 0U;
+
+    response_adu[0] = request->slave_address;
+    response_adu[1] = request->function_code;
+
+    switch (request->function_code) {
+    case MB_FC_READ_COILS:
+        response_adu[2] = (uint8_t)byte_count;
+        for (index = 0U; index < byte_count; ++index) {
+            response_adu[3U + index] = response_data->coil_bits[index];
+        }
+        if ((request->quantity % 8U) != 0U) {
+            const uint8_t valid_bits = (uint8_t)(request->quantity % 8U);
+            const uint8_t valid_mask = (uint8_t)((1U << valid_bits) - 1U);
+            response_adu[2U + byte_count] &= valid_mask;
+        }
+        break;
+
+    case MB_FC_READ_HOLDING:
+    case MB_FC_READ_INPUT:
+        response_adu[2] = (uint8_t)byte_count;
+        for (index = 0U; index < request->quantity; ++index) {
+            mb_write_u16_be(&response_adu[3U + (index * 2U)], response_data->register_values[index]);
+        }
+        break;
+
+    case MB_FC_WRITE_COIL:
+    case MB_FC_WRITE_REGISTER:
+        mb_write_u16_be(&response_adu[2], request->start_address);
+        mb_write_u16_be(&response_adu[4], request->write_value);
+        break;
+
+    case MB_FC_WRITE_REGISTERS:
+        mb_write_u16_be(&response_adu[2], request->start_address);
+        mb_write_u16_be(&response_adu[4], request->quantity);
+        break;
+
+    default:
+        return 0U;
+    }
+
+    crc = mb_rtu_crc16(response_adu, response_length - 2U);
+    response_adu[response_length - 2U] = (uint8_t)(crc & 0x00FFU);
+    response_adu[response_length - 1U] = (uint8_t)(crc >> 8U);
+    return response_length;
 }

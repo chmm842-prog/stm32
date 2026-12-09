@@ -37,6 +37,13 @@ typedef struct {
     bool is_broadcast;
 } mb_rtu_request_t;
 
+typedef struct {
+    const uint8_t *coil_bits;
+    size_t coil_data_length;
+    const uint16_t *register_values;
+    size_t register_value_count;
+} mb_rtu_response_data_t;
+
 /**
  * Calculate Modbus RTU CRC-16 (initial value 0xFFFF, reflected polynomial 0xA001).
  * Length is in bytes. A null data pointer is valid only for an empty input.
@@ -76,6 +83,23 @@ size_t mb_rtu_build_exception_response(
     size_t request_length,
     uint8_t local_slave_address,
     mb_rtu_parse_status_t status,
+    uint8_t *response_adu,
+    size_t response_capacity);
+
+/**
+ * Build a normal Modbus RTU response for a successfully parsed and executed request.
+ * FC01 uses LSB-first packed coil_bits; FC03/FC04 use register_values converted
+ * to 16-bit big-endian wire order. FC05/FC06/FC10 echo the successful write request.
+ * For write functions, call only after the application has validated and applied the
+ * write. Broadcast requests never produce a response. Read-data buffers and the
+ * response buffer must not overlap. Lengths/counts are in bytes or elements as named.
+ * Returns the response ADU length, or zero on invalid input/insufficient capacity;
+ * the response buffer remains unchanged on failure. No register access or transmission.
+ * Reentrant with stable inputs and separate output; call from task context.
+ */
+size_t mb_rtu_build_response(
+    const mb_rtu_request_t *request,
+    const mb_rtu_response_data_t *response_data,
     uint8_t *response_adu,
     size_t response_capacity);
 

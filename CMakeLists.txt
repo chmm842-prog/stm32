@@ -33,3 +33,7 @@ enable_testing()
 add_executable(test_modbus_rtu tests/test_modbus_rtu.c)
 target_link_libraries(test_modbus_rtu PRIVATE modbus_rtu unity project_warnings)
 add_test(NAME test_modbus_rtu COMMAND test_modbus_rtu)
+
+add_executable(test_modbus_response tests/test_modbus_response.c)
+target_link_libraries(test_modbus_response PRIVATE modbus_rtu unity project_warnings)
+add_test(NAME test_modbus_response COMMAND test_modbus_response)
