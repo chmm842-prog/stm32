@@ -11,6 +11,15 @@ extern "C" {
 
 #define MB_RTU_MAX_ADU_SIZE       256U
 #define MB_RTU_BROADCAST_ADDRESS  0U
+#define MB_RTU_NORMAL_WRITE_ADU_SIZE  8U
+#define MB_RTU_MAX_COIL_QUANTITY      2000U
+
+#define MB_FC_READ_COILS       0x01U
+#define MB_FC_READ_HOLDING     0x03U
+#define MB_FC_READ_INPUT       0x04U
+#define MB_FC_WRITE_COIL       0x05U
+#define MB_FC_WRITE_REGISTER   0x06U
+#define MB_FC_WRITE_REGISTERS  0x10U
 
 typedef enum {
     MB_RTU_PARSE_OK = 0,
@@ -71,7 +80,7 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
     mb_rtu_request_t *request);
 
 /**
- * Build a five-byte RTU exception ADU for a parser error on the same input ADU.
+ * Build a five-byte RTU exception ADU for a parse or access error on this ADU.
  * Lengths and capacity are in bytes. The local slave address must be 1-247.
  * Only a CRC-valid request addressed to this slave can generate a reply.
  * The broadcast address is checked in the ADU, including on parse failure.

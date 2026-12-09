@@ -1,11 +1,5 @@
 #include "modbus_rtu.h"
 
-#define MB_FC_READ_COILS       0x01U
-#define MB_FC_READ_HOLDING     0x03U
-#define MB_FC_READ_INPUT       0x04U
-#define MB_FC_WRITE_COIL       0x05U
-#define MB_FC_WRITE_REGISTER   0x06U
-#define MB_FC_WRITE_REGISTERS  0x10U
 #define MB_RTU_MAX_SLAVE_ADDRESS  247U
 #define MB_RTU_MIN_ADU_SIZE       4U
 #define MB_RTU_EXCEPTION_ADU_SIZE 5U
@@ -14,8 +8,6 @@
 #define MB_EXCEPTION_ADDRESS     0x02U
 #define MB_EXCEPTION_VALUE       0x03U
 #define MB_RTU_NORMAL_READ_OVERHEAD   5U
-#define MB_RTU_NORMAL_WRITE_ADU_SIZE  8U
-#define MB_RTU_MAX_COIL_QUANTITY      2000U
 #define MB_RTU_MAX_READ_REG_QUANTITY  125U
 #define MB_RTU_MAX_WRITE_REG_QUANTITY 123U
 #define MB_RTU_ADDRESS_SPACE_SIZE     65536UL
@@ -98,8 +90,8 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
         start_address = mb_read_u16_be(&adu[2]);
         quantity = mb_read_u16_be(&adu[4]);
         if (function_code == MB_FC_READ_COILS) {
-            if ((quantity == 0U) || (quantity > 2000U)) return MB_RTU_PARSE_BAD_QUANTITY;
-        } else if ((quantity == 0U) || (quantity > 125U)) {
+            if ((quantity == 0U) || (quantity > MB_RTU_MAX_COIL_QUANTITY)) return MB_RTU_PARSE_BAD_QUANTITY;
+        } else if ((quantity == 0U) || (quantity > MB_RTU_MAX_READ_REG_QUANTITY)) {
             return MB_RTU_PARSE_BAD_QUANTITY;
         }
     } else if ((function_code == MB_FC_WRITE_COIL) ||
@@ -116,7 +108,7 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
         start_address = mb_read_u16_be(&adu[2]);
         quantity = mb_read_u16_be(&adu[4]);
         byte_count = adu[6];
-        if ((quantity == 0U) || (quantity > 123U)) return MB_RTU_PARSE_BAD_QUANTITY;
+        if ((quantity == 0U) || (quantity > MB_RTU_MAX_WRITE_REG_QUANTITY)) return MB_RTU_PARSE_BAD_QUANTITY;
         if (byte_count != (uint8_t)(quantity * 2U)) return MB_RTU_PARSE_BAD_VALUE;
         if (adu_length != (size_t)byte_count + 9U) return MB_RTU_PARSE_BAD_LENGTH;
         write_data = &adu[7];
@@ -127,7 +119,7 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
     if (broadcast && !mb_function_is_write(function_code)) return MB_RTU_PARSE_BAD_BROADCAST;
 
     end_address = (uint32_t)start_address + (uint32_t)quantity;
-    if (end_address > 65536UL) return MB_RTU_PARSE_ADDRESS_OVERFLOW;
+    if (end_address > MB_RTU_ADDRESS_SPACE_SIZE) return MB_RTU_PARSE_ADDRESS_OVERFLOW;
 
     /* Register and coil maps are separate; only check the register map here. */
     if ((register_count != 0U) &&

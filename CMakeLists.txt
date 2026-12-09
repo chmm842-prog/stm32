@@ -17,6 +17,7 @@ endif()
 
 add_library(modbus_rtu
     firmware/protocol/modbus_rtu.c
+    firmware/protocol/modbus_registers.c
 )
 target_include_directories(modbus_rtu PUBLIC firmware/protocol)
 target_link_libraries(modbus_rtu PRIVATE project_warnings)
@@ -37,3 +38,7 @@ add_test(NAME test_modbus_rtu COMMAND test_modbus_rtu)
 add_executable(test_modbus_response tests/test_modbus_response.c)
 target_link_libraries(test_modbus_response PRIVATE modbus_rtu unity project_warnings)
 add_test(NAME test_modbus_response COMMAND test_modbus_response)
+
+add_executable(test_modbus_registers tests/test_modbus_registers.c)
+target_link_libraries(test_modbus_registers PRIVATE modbus_rtu unity project_warnings)
+add_test(NAME test_modbus_registers COMMAND test_modbus_registers)
