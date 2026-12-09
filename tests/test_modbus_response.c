@@ -154,7 +154,7 @@ void test_build_response_rejects_missing_data_and_short_capacity_without_writing
     TEST_ASSERT_EQUAL_HEX8_ARRAY(sentinel, response, sizeof(sentinel));
 }
 
-void test_build_response_rejects_invalid_function_quantity_and_address_range(void)
+void test_build_response_rejects_invalid_function_address_range_and_coil_value(void)
 {
     const uint16_t registers[] = {0x0001U, 0x0002U};
     const mb_rtu_response_data_t data = {NULL, 0U, registers, 2U};
@@ -165,9 +165,6 @@ void test_build_response_rejects_invalid_function_quantity_and_address_range(voi
     TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, &data, response, sizeof(response)));
 
     request.function_code = FC_READ_HOLDING;
-    request.quantity = 126U;
-    TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, &data, response, sizeof(response)));
-
     request.quantity = 2U;
     request.start_address = 0xFFFFU;
     TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, &data, response, sizeof(response)));
@@ -176,6 +173,25 @@ void test_build_response_rejects_invalid_function_quantity_and_address_range(voi
     request.quantity = 1U;
     request.write_value = 0x1234U;
     TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, NULL, response, sizeof(response)));
+}
+
+void test_register_read_quantity_limit_with_sufficient_input_and_output(void)
+{
+    static const uint16_t registers[126] = {0U};
+    const mb_rtu_response_data_t data = {NULL, 0U, registers, 126U};
+    uint8_t response[MB_RTU_MAX_ADU_SIZE + 1U];
+
+    for (size_t index = 0U; index < sizeof(response); ++index) response[index] = 0xA5U;
+    request.start_address = 0x0000U;
+    request.quantity = 126U;
+
+    request.function_code = FC_READ_HOLDING;
+    TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, &data, response, sizeof(response)));
+    TEST_ASSERT_EACH_EQUAL_HEX8(0xA5U, response, sizeof(response));
+
+    request.function_code = FC_READ_INPUT;
+    TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, &data, response, sizeof(response)));
+    TEST_ASSERT_EACH_EQUAL_HEX8(0xA5U, response, sizeof(response));
 }
 
 void test_build_maximum_read_responses_fit_modbus_adu(void)
@@ -248,7 +264,7 @@ void test_build_response_rejects_short_read_data_arrays(void)
     TEST_ASSERT_EQUAL_HEX8_ARRAY(sentinel, response, sizeof(sentinel));
 }
 
-void test_build_fc10_quantity_limit_and_address_end_boundary(void)
+void test_build_fc10_address_end_boundary(void)
 {
     static const uint8_t expected[] = {0x01U, FC_WRITE_REGISTERS, 0xFFU, 0x85U, 0x00U, 0x7BU};
     uint8_t write_data[246] = {0U};
@@ -265,14 +281,23 @@ void test_build_fc10_quantity_limit_and_address_end_boundary(void)
     TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, response, sizeof(expected));
     assert_crc_valid(response, length);
 
-    request.quantity = 124U;
-    request.write_byte_count = 248U;
-    TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, NULL, response, sizeof(response)));
-
-    request.quantity = 123U;
-    request.write_byte_count = (uint8_t)sizeof(write_data);
     request.start_address = 0xFF86U;
     TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, NULL, response, sizeof(response)));
+}
+
+void test_build_fc10_quantity_limit_with_valid_address_and_complete_data(void)
+{
+    static const uint8_t write_data[248] = {0U};
+    uint8_t response[] = {0xA5U, 0xA5U, 0xA5U, 0xA5U, 0xA5U, 0xA5U, 0xA5U, 0xA5U};
+
+    request.function_code = FC_WRITE_REGISTERS;
+    request.start_address = 0x0000U;
+    request.quantity = 124U;
+    request.write_data = write_data;
+    request.write_byte_count = (uint8_t)sizeof(write_data);
+
+    TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, NULL, response, sizeof(response)));
+    TEST_ASSERT_EACH_EQUAL_HEX8(0xA5U, response, sizeof(response));
 }
 
 int main(void)
@@ -283,10 +308,12 @@ int main(void)
     RUN_TEST(test_build_fc05_fc06_and_fc10_echo_successful_write);
     RUN_TEST(test_build_response_suppresses_broadcast_and_invalid_slave);
     RUN_TEST(test_build_response_rejects_missing_data_and_short_capacity_without_writing);
-    RUN_TEST(test_build_response_rejects_invalid_function_quantity_and_address_range);
+    RUN_TEST(test_build_response_rejects_invalid_function_address_range_and_coil_value);
+    RUN_TEST(test_register_read_quantity_limit_with_sufficient_input_and_output);
     RUN_TEST(test_build_maximum_read_responses_fit_modbus_adu);
     RUN_TEST(test_build_fc10_requires_consistent_write_metadata);
     RUN_TEST(test_build_response_rejects_short_read_data_arrays);
-    RUN_TEST(test_build_fc10_quantity_limit_and_address_end_boundary);
+    RUN_TEST(test_build_fc10_address_end_boundary);
+    RUN_TEST(test_build_fc10_quantity_limit_with_valid_address_and_complete_data);
     return UNITY_END();
 }
