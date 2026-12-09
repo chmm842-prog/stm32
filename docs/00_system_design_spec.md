@@ -1,12 +1,12 @@
 # 面向工业场景的智能流体/阀门闭环测控原型（HIL 硬件在环版）
 
-## 系统设计规范 v1.0
+## 系统设计规范 v1.0.1（工具链修订）
 
 | **项** | **内容**                                   |
 | ----- | ---------------------------------------- |
-| 状态    | **定稿 · 开工基线**（2026-12-08）                |
+| 状态    | **定稿 · 开工基线**（2026-12-09，工具链修订）       |
 | 适用范围  | 本仓库全部固件、测试、工具与文档                         |
-| 上一版   | v0.9：2026-12-08 提交到仓库的定稿稿，差异见 §8         |
+| 上一版   | v1.0：2026-12-08 定稿，工具链调整见 §8                 |
 | 变更规则  | 改设计：先改本文并在 §8 登记，再改代码，提交信息写明原因           |
 | 标记    | 【待核】= 依赖实物或原理图核对；【建议】= 推荐默认值，实现时可调，调整后登记 |
 | 交接    | AI 与协作者先读仓库根目录 `AGENTS.md`               |
@@ -142,11 +142,10 @@ valve-hil-controller/
 │   ├── 01_hardware_map.md         # 原理图、接线表、引脚核对、BOR 截图、BOM、到货验收记录
 │   ├── 02_modbus_register_map.md  # 寄存器手册（地址 / 读写 / 单位 / 倍率 / 范围 / 默认值）
 │   └── debug_logs/                # 真实排错记录
-├── firmware/                      # CubeMX 工程根（Project Name = firmware，Toolchain = CMake）
+├── firmware/                      # STM32CubeIDE 1.19.0 工程根（内置 CubeMX；IDE 管理的 GNU Make 构建）
 │   ├── firmware.ioc
-│   ├── CMakeLists.txt             # CubeMX 首次生成，之后由我们在其中加入下面各模块
-│   ├── CMakePresets.json、cmake/  # 生成文件；cmake/stm32cubemx/ 每次重新生成都会被覆盖
-│   ├── STM32F407XX_FLASH.ld       # 链接脚本（含 .noinit_ccm）
+│   ├── .project、.cproject       # CubeIDE 工程元数据
+│   ├── STM32F407XX_FLASH.ld       # 链接脚本（含 .noinit_ccm）；由生成工程核对实际文件名
 │   ├── Core/ Drivers/ Middlewares/  # 即 v0.9 的 drivers/ 层：生成代码，只改 USER CODE 区
 │   ├── hal_bsp/                   # 板级封装（HAL/LL），实现各模块的 *_if.h 接口
 │   ├── control/                   # [纯C] 外环增量 PID、内环补步与 S 曲线规划、NE43
@@ -171,7 +170,7 @@ valve-hil-controller/
 3. **依赖方向**：app → control / protocol / storage / sim / hal_bsp；hal_bsp → Core / Drivers。禁止反向依赖，纯 C 模块之间不互相 include。
 4. **control/ 不知道 sim/ 的存在**：控制器只看到 ADC 读数和编码器角度。`ENABLE_HIL_SIM=0` 时 sim/ 整个不参与编译，固件必须仍能编译通过。
 5. **hal_bsp/** 只做硬件封装，不写业务判断。
-6. **生成代码**：只改 USER CODE BEGIN/END 之间；CubeMX 勾选“每个外设生成单独的 .c/.h”；重新生成前先提交，生成后用 `git diff` 检查 CMakeLists.txt、链接脚本和手写代码有没有被覆盖。
+6. **生成代码**：使用 CubeIDE 1.19.0 内置 CubeMX；只改 USER CODE BEGIN/END 之间；勾选“每个外设生成单独的 .c/.h”；重新生成前先提交，生成后用 `git diff` 检查 `.project`、`.cproject`、链接脚本和手写代码有没有被覆盖。固件由 CubeIDE 管理的 GNU Make 构建，不在 firmware/ 下创建 CMake 工程。
 
 ### 2.2 内存分区
 
@@ -437,7 +436,7 @@ NVIC 分组 4（4 位抢占、0 位子优先级）；`configLIBRARY_MAX_SYSCALL_
 
 | **周** | **核心内容**                                                                         | **验收（周末可演示）**                                                                | **标签**  |
 | ----- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------- |
-| 1     | 到货验收、引脚核对、BOR Level 3；CubeMX CMake 工程 + VS Code 下载调试；CI；纯 C Modbus + RS485 LL 驱动 | CI 绿标；TX/RX/DE 波形证明 TC 后才拉低 DE；单测覆盖错 CRC、残帧、错站号、广播帧                          | v0.1-w1 |
+| 1     | 到货验收、引脚核对、BOR Level 3；CubeIDE 1.19.0 内置 CubeMX + GNU Make 工程点亮与 ST-Link 调试；主机测试/CI 骨架；纯 C Modbus + RS485 LL 驱动 | 主机 CI 绿标；固件由 CubeIDE 成功编译、下载；TX/RX/DE 波形证明 TC 后才拉低 DE；单测覆盖错 CRC、残帧、错站号、广播帧 | v0.1-w1 |
 | 2     | TIM5 S 曲线（先梯形）、回零、编码器闭环补步与堵转、硬件急停、TMC2209 串口与 StallGuard4 对比                     | 脉冲周期抖动实测；AS5047P vs StallGuard4 低速堵转对比表；拍急停 / 拔线即断力并被 MCU 检出                 | v0.2-w2 |
 | 3     | 4–20mA HIL 硬件闭环、TIM6 管道模型、NE43、外环增量 PID                                          | VOFA+ 录制标注 τ/θ 的 30%→60% 阶跃曲线；3.6 / 3.8 / 4.0 / 20.0 / 20.5 / 21.0mA 边界与回差测试 | v0.3-w3 |
 | 4     | W25Q64 A/B 双区、双看门狗、`.noinit_ccm` 黑匣子                                             | Mock 全断电点穷举通过；真板随机断电 ≥ 500 次满足“仅旧版或新版”；故意死锁 / HardFault 后读回快照                | v0.4-w4 |
@@ -459,8 +458,8 @@ NVIC 分组 4（4 位抢占、0 位子优先级）；`configLIBRARY_MAX_SYSCALL_
 ### 4.3 第 1 周：点亮顺序（每一步留截图或数据）
 
 1. 上电前用万用表量 3.3V、5V 对地有没有短路；24V 先不接。
-2. CubeMX：HSE → 168MHz；Debug = Serial Wire；HAL 时基 = TIM7；FreeRTOS（CMSIS_V2）；Toolchain = CMake；每个外设单独 .c/.h。
-3. VS Code 编译、下载、单步调试，点亮 LED。
+2. STM32CubeIDE 1.19.0 内置 CubeMX：HSE → 168MHz；Debug = Serial Wire；HAL 时基 = TIM7；FreeRTOS（CMSIS_V2）；Toolchain / IDE = STM32CubeIDE（IDE 管理的 GNU Make）；每个外设单独 .c/.h。
+3. 在 STM32CubeIDE 中 Build Project、ST-Link 下载与单步调试，点亮 LED。
 4. 让 TIM5_CH2（PA1，此时不接驱动）输出 1kHz 方波，用逻辑分析仪量频率核对时钟（不用 MCO：分频后的频率对 24MHz 逻辑分析仪仍然太高，量不准）。
 5. USART1 → VOFA+ 收到数据。
 6. FreeRTOS 建好 4 个空任务，每个带心跳计数；打开栈溢出检查和 configASSERT。
@@ -481,35 +480,30 @@ NVIC 分组 4（4 位抢占、0 位子优先级）；`configLIBRARY_MAX_SYSCALL_
 
 ---
 
-## 6 开发环境（VS Code）
+## 6 开发环境（STM32CubeIDE 1.19.0）
 
-- 不需要 STM32CubeIDE。STM32CubeMX 只负责图形化配置和生成代码（Toolchain / IDE 选 **CMake**）；写代码、编译、下载、调试都在 VS Code。
-- 安装：
-  - STM32CubeMX；
-  - STM32CubeCLT（命令行工具包：arm-none-eabi-gcc、CMake、Ninja、STM32_Programmer_CLI、ST-LINK GDB Server、SVD 文件）；
-  - STM32CubeProgrammer（图形界面：设 BOR、读芯片信息）；
-  - VS Code 扩展：ST 官方 STM32 扩展（发布者 STMicroelectronics，名称随版本变化，在扩展市场搜“STM32”）、CMake Tools、C/C++（或 clangd）、Cortex-Debug（可选，看外设寄存器）；
-  - 主机单测：本机 gcc（Windows 用 MSYS2 的 mingw-w64 gcc 或 WSL）；
+- **主力 IDE：STM32CubeIDE 1.19.0**。该版本内置 STM32CubeMX，用于 MCU 引脚、时钟和外设配置及初始化代码生成；固件编写、编译、下载和调试统一在 CubeIDE 完成。
+- **固件构建方式：CubeIDE 管理的 GNU Make（Managed Build）**。创建 MCU 工程时使用 STM32CubeIDE 工程类型；不选择 CMake，不在 `firmware/` 下维护 `CMakeLists.txt`、`CMakePresets.json` 或 `cmake/`。
+- 安装与工具：
+  - STM32CubeIDE 1.19.0（包含内置 CubeMX、ARM GNU 工具链和 IDE 的 Make 构建/调试集成）；
+  - STM32CubeProgrammer（图形界面：读取芯片信息、配置/核验 BOR、必要时独立烧录）；
+  - 主机单测工具：本机 GCC、CMake、Ninja、Unity；CMake 只用于仓库根目录的 PC 主机测试；
   - 其他：PulseView（逻辑分析仪，fx2lafw 驱动）、VOFA+、Modbus Poll 或 QModMaster、Python 3 + pyserial + pymodbus。
-- ST-Link 是克隆版时，如果 ST-LINK GDB Server 不认或要求升级固件，改用 OpenOCD（`interface/stlink.cfg` + `target/stm32f4x.cfg`）。
-- VS Code 打开仓库根目录；`.vscode/settings.json` 里设 `"cmake.sourceDirectory": "${workspaceFolder}/firmware"`，CMake Tools 就按固件工程配置；主机单测在终端里跑。
-- 打开 `CMAKE_EXPORT_COMPILE_COMMANDS`，让 C/C++ 或 clangd 读 `compile_commands.json`，否则代码提示会满屏误报。
+- ST-Link 是克隆版时，如果 CubeIDE 内置 ST-LINK GDB Server 不认或要求升级固件，先记录错误信息，再评估 OpenOCD（`interface/stlink.cfg` + `target/stm32f4x.cfg`）；不擅自更换调试链路。
+- **固件编译/调试**：在 CubeIDE 导入/打开 `firmware/` 工程，执行 `Project > Build Project`；下载与单步调试使用 IDE 的 Debug 配置和 ST-Link。构建成功后记录 Console 中实际调用的工具链和构建命令。
+- **命令行与 CI**：只有在首个 CubeIDE 工程生成并实测后，才确定可复现的 GNU Make 命令及 `firmware-build` CI 步骤；不预先猜测 `Debug/` 子目录或 Makefile 路径。CI 的 `host-tests` 使用根目录 CMake + GCC + Unity；`firmware-build` 使用仓库内经验证的 CubeIDE 生成 Make 构建入口与固定版本 ARM GCC / GNU Make。
 
-```
-# 固件（在 firmware/ 下）
-cmake --preset Debug
-cmake --build --preset Debug
-# 命令行下载（路径以实际生成为准）
-STM32_Programmer_CLI -c port=SWD -w build/Debug/firmware.elf -v -rst
+```bash
+# 固件：先在 STM32CubeIDE 1.19.0 中 Project > Build Project；
+# 命令行构建方式待首个工程生成后，根据实际 Makefile / Console 命令固化。
 
-# 主机单测（仓库根目录）
+# 主机单测（仓库根目录；仅当 CMakeLists.txt 和 tests/ 测试骨架创建后执行）
 cmake -S . -B build/host -G Ninja
 cmake --build build/host
 ctest --test-dir build/host --output-on-failure
-
 ```
 
-- CI（`.github/workflows/ci.yml`）：host-tests（Ubuntu + gcc + Unity，跑 ctest）；firmware-build（安装 arm-none-eabi-gcc，在 firmware/ 下按 preset 编译）。firmware/ 生成并提交之前先只开 host-tests。
+- 在工程骨架尚未创建前，不运行固件构建或主机单测命令，也不把“测试入口尚不存在”报告为代码测试失败；如未初始化，明确记录“待建立”。
 
 ---
 
@@ -574,3 +568,9 @@ ctest --test-dir build/host --output-on-failure
 10. Modbus：增加合并落盘、设定值默认不落盘（防止写坏 W25Q64）；注明 8N1 与规范的差异。
 11. 简历话术：“x ms 内硬件停机” → “x ms 内停发脉冲并关断驱动”（堵转由软件判定，不是硬件直接切断）。
 12. 第 1 周：“硬件采购” → “到货验收 + 引脚核对 + 工具链点亮”；统一每周标签命名。
+
+**v1.0.1（2026-12-09）相对 v1.0：工具链修订（不改变 MCU、引脚、控制算法、通信、存储、安全架构）**
+
+13. 按用户明确选择，开发环境统一为已安装的 STM32CubeIDE 1.19.0：使用其内置 CubeMX 配置/生成代码，固件采用 IDE 管理的 GNU Make 构建；不再要求独立 STM32CubeMX、VS Code 或 STM32CubeCLT。
+14. CMake 保留为仓库根目录 PC 主机单元测试构建系统（GCC + Unity）；固件目录不使用 CMake Presets，不再要求 firmware/ 下的 CMakeLists.txt / cmake/。
+15. 固件首次生成后，必须实测 CubeIDE 的 Build、ST-Link 下载/调试及 Console 中的 Make/GCC 命令；之后才固化命令行构建和 firmware-build CI，未验证前不得宣称 CI 固件构建已就绪。
