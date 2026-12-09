@@ -4,7 +4,7 @@ STM32F407VET6 + FreeRTOS valve / flow closed-loop control prototype.
 
 ## Project status
 
-- Design baseline: `docs/00_system_design_spec.md` v1.0.1.
+- Design baseline: `docs/00_system_design_spec.md` v1.0.2.
 - Firmware project: not generated yet.
 - Host-side pure-C foundation: in progress.
 - Hardware measurements: pending; no unmeasured values are claimed as test results.
