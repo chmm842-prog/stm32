@@ -2,7 +2,7 @@
 
 1. 读本文件，重点看 §9「当前状态」。
 
-2. 读 `docs/00_system_design_spec.md`（设计基线 v1.0.1，工具链修订版）。
+2. 读 `docs/00_system_design_spec.md`（设计基线 v1.0.2，故障处置修订版）。
 
 3. 看进度：`git log --oneline -20`、`git tag`、`git status`。
 
@@ -151,14 +151,15 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 ## 9. 当前状态（每次会话结束前更新这一节）
 
 - 更新日期：2026-12-09
-- 阶段：W1 主机核心工程首批实现；设计基线 v1.0.1。STM32CubeIDE 固件工程尚未生成，硬件尚未验收。
-- 已完成：规范 v1.0.1 与协作规则 PR #1–#3 已合并；本分支已建立 CMake 主机测试骨架、Unity v2.6.1 子模块引用、Modbus RTU CRC16 / 请求解析器、9 项 Unity 测试、GitHub Actions host-tests、README、寄存器表骨架及证据目录。
+- 阶段：W1 主机侧 Modbus 基础与协议边界修复。STM32CubeIDE 固件工程尚未生成，硬件尚未验收。
+- 已完成：规范 v1.0.1 与协作规则 PR #1–#3 已合并。本分支已建立 CMake / Unity v2.6.1 与 host-tests CI，完成 Modbus RTU CRC16、请求解析、站号校验、单播异常帧构建及广播静默，现有 15 项 Unity 用例。
 - 当前分支：`feat/host-core-foundation`；PR #4 已创建，尚未合并。
-- CI 首次运行失败：checkout 步骤报告缺少 `.gitmodules`，因此尚未执行 CMake、编译或单元测试。本次修复补充子模块 URL 映射后重跑。
+- CI：首次 checkout 失败由缺少 `.gitmodules` 引起，已修复。审查基线 `4687a47` 的 push 和 PR 主机 CI 均通过。后续提交以 [PR #4 Checks](https://github.com/chmm842-prog/stm32/pull/4/checks) 对应提交的运行结果为准。固件构建 CI 待实际生成 CubeIDE 工程并验证构建入口。
+- 设计基线：本分支 v1.0.2 已登记用户确认的故障处置。急停回路断线、堵转和驱动故障立即停 STEP、关驱动并锁存。4–20mA 传感器故障默认保持当前阀位，符合 §2.4 的全部条件才允许按位置闭环移动到所配置的工艺安全开度。
 - 待确认硬件：开发板型号与原理图、TMC2209 模块及 EN 电阻、编码器型号、V/I 模块量程、CAN 收发器与供电。
-- 下一步：修复并跑通主机 CI；补齐 Modbus 响应构建与寄存器层；实现 PID / NE43 / 运动规划；实现 CRC32 / A-B / Mock NOR；再结合实物创建 CubeIDE 固件工程。
+- 下一步：补齐 Modbus 正常响应与寄存器读写层。结合实物创建 CubeIDE 工程并接入 USART2 DMA、IDLE、t3.5 和 DE/TC，随后按 W1 清单完成真板验收。
 - 阻塞：固件和板级验证依赖开发板原理图及外设模块核对。任何硬件测量和实测结论仍待用户提供真实证据。
-- 上次会话：PR #1–#3 合并；本次创建首批主机核心工程并发现 CI 缺少 .gitmodules 配置。
+- 上次会话：审查 PR #4 并复现地址范围、保留站号和广播异常边界。本次补齐修复及回归测试，登记故障策略。
 
 ## 10. 会话收尾清单
 

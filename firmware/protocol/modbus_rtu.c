@@ -6,6 +6,13 @@
 #define MB_FC_WRITE_COIL       0x05U
 #define MB_FC_WRITE_REGISTER   0x06U
 #define MB_FC_WRITE_REGISTERS  0x10U
+#define MB_RTU_MAX_SLAVE_ADDRESS  247U
+#define MB_RTU_MIN_ADU_SIZE       4U
+#define MB_RTU_EXCEPTION_ADU_SIZE 5U
+#define MB_EXCEPTION_FLAG        0x80U
+#define MB_EXCEPTION_FUNCTION    0x01U
+#define MB_EXCEPTION_ADDRESS     0x02U
+#define MB_EXCEPTION_VALUE       0x03U
 
 static uint16_t mb_read_u16_be(const uint8_t *data)
 {
@@ -17,6 +24,11 @@ static bool mb_function_is_write(uint8_t function_code)
     return (function_code == MB_FC_WRITE_COIL) ||
            (function_code == MB_FC_WRITE_REGISTER) ||
            (function_code == MB_FC_WRITE_REGISTERS);
+}
+
+static bool mb_rtu_is_unicast_address(uint8_t address)
+{
+    return (address != MB_RTU_BROADCAST_ADDRESS) && (address <= MB_RTU_MAX_SLAVE_ADDRESS);
 }
 
 uint16_t mb_rtu_crc16(const uint8_t *data, size_t length)
@@ -37,29 +49,31 @@ uint16_t mb_rtu_crc16(const uint8_t *data, size_t length)
     return crc;
 }
 
+static bool mb_rtu_has_valid_crc(const uint8_t *adu, size_t adu_length)
+{
+    const size_t payload_length = adu_length - 2U;
+    const uint16_t received_crc = (uint16_t)((uint16_t)adu[payload_length] |
+                                        ((uint16_t)adu[payload_length + 1U] << 8U));
+    return received_crc == mb_rtu_crc16(adu, payload_length);
+}
+
 mb_rtu_parse_status_t mb_rtu_parse_request(
     const uint8_t *adu, size_t adu_length, uint8_t local_slave_address,
     uint16_t register_start, uint16_t register_count, mb_rtu_request_t *request)
 {
-    uint16_t received_crc, calculated_crc;
     uint32_t end_address;
     uint8_t function_code, byte_count = 0U;
     uint16_t start_address, quantity = 1U, write_value = 0U;
     const uint8_t *write_data = NULL;
     bool broadcast;
 
-    if ((adu == NULL) || (request == NULL) ||
-        (local_slave_address == MB_RTU_BROADCAST_ADDRESS)) {
+    if ((adu == NULL) || (request == NULL) || !mb_rtu_is_unicast_address(local_slave_address)) {
         return MB_RTU_PARSE_BAD_ARGUMENT;
     }
-    if ((adu_length < 4U) || (adu_length > MB_RTU_MAX_ADU_SIZE)) {
+    if ((adu_length < MB_RTU_MIN_ADU_SIZE) || (adu_length > MB_RTU_MAX_ADU_SIZE)) {
         return MB_RTU_PARSE_BAD_LENGTH;
     }
-
-    received_crc = (uint16_t)((uint16_t)adu[adu_length - 2U] |
-                    ((uint16_t)adu[adu_length - 1U] << 8U));
-    calculated_crc = mb_rtu_crc16(adu, adu_length - 2U);
-    if (received_crc != calculated_crc) return MB_RTU_PARSE_BAD_CRC;
+    if (!mb_rtu_has_valid_crc(adu, adu_length)) return MB_RTU_PARSE_BAD_CRC;
 
     broadcast = (adu[0] == MB_RTU_BROADCAST_ADDRESS);
     if (!broadcast && (adu[0] != local_slave_address)) return MB_RTU_PARSE_IGNORE;
@@ -109,7 +123,7 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
         (function_code != MB_FC_WRITE_COIL) &&
         ((start_address < register_start) ||
          (end_address > ((uint32_t)register_start + register_count)))) {
-        return MB_RTU_PARSE_BAD_VALUE;
+        return MB_RTU_PARSE_BAD_ADDRESS;
     }
 
     request->slave_address = adu[0];
@@ -121,4 +135,49 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
     request->write_byte_count = byte_count;
     request->is_broadcast = broadcast;
     return MB_RTU_PARSE_OK;
+}
+
+size_t mb_rtu_build_exception_response(
+    const uint8_t *request_adu, size_t request_length, uint8_t local_slave_address,
+    mb_rtu_parse_status_t status, uint8_t *response_adu, size_t response_capacity)
+{
+    uint8_t exception_code;
+    uint16_t crc;
+
+    if ((request_adu == NULL) ||
+        (request_length < MB_RTU_MIN_ADU_SIZE) || (request_length > MB_RTU_MAX_ADU_SIZE) ||
+        !mb_rtu_is_unicast_address(local_slave_address) ||
+        (request_adu[0] != local_slave_address)) {
+        return 0U;
+    }
+
+    switch (status) {
+    case MB_RTU_PARSE_BAD_FUNCTION:
+        exception_code = MB_EXCEPTION_FUNCTION;
+        break;
+    case MB_RTU_PARSE_BAD_ADDRESS:
+    case MB_RTU_PARSE_ADDRESS_OVERFLOW:
+        exception_code = MB_EXCEPTION_ADDRESS;
+        break;
+    case MB_RTU_PARSE_BAD_LENGTH:
+    case MB_RTU_PARSE_BAD_VALUE:
+    case MB_RTU_PARSE_BAD_QUANTITY:
+        exception_code = MB_EXCEPTION_VALUE;
+        break;
+    default:
+        return 0U;
+    }
+
+    if ((response_adu == NULL) || (response_capacity < MB_RTU_EXCEPTION_ADU_SIZE) ||
+        !mb_rtu_has_valid_crc(request_adu, request_length)) {
+        return 0U;
+    }
+
+    response_adu[0] = request_adu[0];
+    response_adu[1] = (uint8_t)(request_adu[1] | MB_EXCEPTION_FLAG);
+    response_adu[2] = exception_code;
+    crc = mb_rtu_crc16(response_adu, MB_RTU_EXCEPTION_ADU_SIZE - 2U);
+    response_adu[3] = (uint8_t)(crc & 0xFFU);
+    response_adu[4] = (uint8_t)(crc >> 8U);
+    return MB_RTU_EXCEPTION_ADU_SIZE;
 }

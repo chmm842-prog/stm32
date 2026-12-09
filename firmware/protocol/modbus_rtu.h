@@ -22,7 +22,8 @@ typedef enum {
     MB_RTU_PARSE_BAD_VALUE,
     MB_RTU_PARSE_BAD_QUANTITY,
     MB_RTU_PARSE_ADDRESS_OVERFLOW,
-    MB_RTU_PARSE_BAD_BROADCAST
+    MB_RTU_PARSE_BAD_BROADCAST,
+    MB_RTU_PARSE_BAD_ADDRESS
 } mb_rtu_parse_status_t;
 
 typedef struct {
@@ -38,17 +39,21 @@ typedef struct {
 
 /**
  * Calculate Modbus RTU CRC-16 (initial value 0xFFFF, reflected polynomial 0xA001).
+ * Length is in bytes. A null data pointer is valid only for an empty input.
  * Returns the numeric CRC; wire order is low byte followed by high byte.
+ * Reentrant and ISR-callable with a stable, readable input buffer.
  */
 uint16_t mb_rtu_crc16(const uint8_t *data, size_t length);
 
 /**
  * Parse and validate one complete Modbus RTU request ADU.
  * Supported functions: 0x01, 0x03, 0x04, 0x05, 0x06 and 0x10.
- * The caller supplies the local slave address and the implemented register
+ * The caller supplies the local slave address (1-247) and the implemented register
  * interval [register_start, register_start + register_count). A zero count
- * disables map-range checking. Does not perform register access or reply.
- * Safe for task or host-test context; no global state and no allocation.
+ * disables map-range checking. The interval does not apply to coils.
+ * Length is in bytes. On success, write_data (FC10) borrows storage from adu.
+ * On failure, request is unchanged. No register access or transmission.
+ * Reentrant with stable input and separate output; call from task context.
  */
 mb_rtu_parse_status_t mb_rtu_parse_request(
     const uint8_t *adu,
@@ -57,6 +62,22 @@ mb_rtu_parse_status_t mb_rtu_parse_request(
     uint16_t register_start,
     uint16_t register_count,
     mb_rtu_request_t *request);
+
+/**
+ * Build a five-byte RTU exception ADU for a parser error on the same input ADU.
+ * Lengths and capacity are in bytes. The local slave address must be 1-247.
+ * Only a CRC-valid request addressed to this slave can generate a reply.
+ * The broadcast address is checked in the ADU, including on parse failure.
+ * Returns zero without writing when there is no reply or insufficient space.
+ * Reentrant with stable input and separate output; call from task context.
+ */
+size_t mb_rtu_build_exception_response(
+    const uint8_t *request_adu,
+    size_t request_length,
+    uint8_t local_slave_address,
+    mb_rtu_parse_status_t status,
+    uint8_t *response_adu,
+    size_t response_capacity);
 
 #ifdef __cplusplus
 }
