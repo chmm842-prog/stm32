@@ -223,6 +223,58 @@ void test_build_fc10_requires_consistent_write_metadata(void)
     TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, NULL, response, sizeof(response)));
 }
 
+
+void test_build_response_rejects_short_read_data_arrays(void)
+{
+    static const uint8_t sentinel[] = {0xA5U, 0x5AU, 0xA5U, 0x5AU, 0xA5U, 0x5AU, 0xA5U, 0x5AU};
+    static const uint8_t coil_bits[] = {0xFFU};
+    static const uint16_t registers[] = {0x1234U, 0x5678U};
+    const mb_rtu_response_data_t short_coils = {coil_bits, 0U, NULL, 0U};
+    const mb_rtu_response_data_t short_registers = {NULL, 0U, registers, 1U};
+    uint8_t response[sizeof(sentinel)];
+    size_t length;
+
+    for (size_t index = 0U; index < sizeof(response); ++index) response[index] = sentinel[index];
+    request.function_code = FC_READ_COILS;
+    request.quantity = 8U;
+    length = mb_rtu_build_response(&request, &short_coils, response, sizeof(response));
+    TEST_ASSERT_EQUAL_UINT(0U, length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(sentinel, response, sizeof(sentinel));
+
+    request.function_code = FC_READ_HOLDING;
+    request.quantity = 2U;
+    length = mb_rtu_build_response(&request, &short_registers, response, sizeof(response));
+    TEST_ASSERT_EQUAL_UINT(0U, length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(sentinel, response, sizeof(sentinel));
+}
+
+void test_build_fc10_quantity_limit_and_address_end_boundary(void)
+{
+    static const uint8_t expected[] = {0x01U, FC_WRITE_REGISTERS, 0xFFU, 0x85U, 0x00U, 0x7BU};
+    uint8_t write_data[246] = {0U};
+    uint8_t response[MB_RTU_MAX_ADU_SIZE] = {0U};
+    size_t length;
+
+    request.function_code = FC_WRITE_REGISTERS;
+    request.start_address = 0xFF85U;
+    request.quantity = 123U;
+    request.write_data = write_data;
+    request.write_byte_count = (uint8_t)sizeof(write_data);
+    length = mb_rtu_build_response(&request, NULL, response, sizeof(response));
+    TEST_ASSERT_EQUAL_UINT(8U, length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, response, sizeof(expected));
+    assert_crc_valid(response, length);
+
+    request.quantity = 124U;
+    request.write_byte_count = 248U;
+    TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, NULL, response, sizeof(response)));
+
+    request.quantity = 123U;
+    request.write_byte_count = (uint8_t)sizeof(write_data);
+    request.start_address = 0xFF86U;
+    TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, NULL, response, sizeof(response)));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -234,5 +286,7 @@ int main(void)
     RUN_TEST(test_build_response_rejects_invalid_function_quantity_and_address_range);
     RUN_TEST(test_build_maximum_read_responses_fit_modbus_adu);
     RUN_TEST(test_build_fc10_requires_consistent_write_metadata);
+    RUN_TEST(test_build_response_rejects_short_read_data_arrays);
+    RUN_TEST(test_build_fc10_quantity_limit_and_address_end_boundary);
     return UNITY_END();
 }
