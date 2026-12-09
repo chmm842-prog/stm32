@@ -175,6 +175,22 @@ void test_build_response_rejects_invalid_function_address_range_and_coil_value(v
     TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, NULL, response, sizeof(response)));
 }
 
+void test_fc01_quantity_limit_with_sufficient_input_and_output(void)
+{
+    /* A 2001-bit payload would still fit in a 256-byte ADU. */
+    static const uint8_t coil_bits[251] = {0U};
+    const mb_rtu_response_data_t data = {coil_bits, sizeof(coil_bits), NULL, 0U};
+    uint8_t response[MB_RTU_MAX_ADU_SIZE];
+
+    for (size_t index = 0U; index < sizeof(response); ++index) response[index] = 0xA5U;
+    request.function_code = FC_READ_COILS;
+    request.start_address = 0x0000U;
+    request.quantity = 2001U;
+
+    TEST_ASSERT_EQUAL_UINT(0U, mb_rtu_build_response(&request, &data, response, sizeof(response)));
+    TEST_ASSERT_EACH_EQUAL_HEX8(0xA5U, response, sizeof(response));
+}
+
 void test_register_read_quantity_limit_with_sufficient_input_and_output(void)
 {
     static const uint16_t registers[126] = {0U};
@@ -309,6 +325,7 @@ int main(void)
     RUN_TEST(test_build_response_suppresses_broadcast_and_invalid_slave);
     RUN_TEST(test_build_response_rejects_missing_data_and_short_capacity_without_writing);
     RUN_TEST(test_build_response_rejects_invalid_function_address_range_and_coil_value);
+    RUN_TEST(test_fc01_quantity_limit_with_sufficient_input_and_output);
     RUN_TEST(test_register_read_quantity_limit_with_sufficient_input_and_output);
     RUN_TEST(test_build_maximum_read_responses_fit_modbus_adu);
     RUN_TEST(test_build_fc10_requires_consistent_write_metadata);
