@@ -35,7 +35,7 @@ static bool rs485_ll_port_is_valid(const rs485_ll_port_t *port)
 
 static void rs485_ll_timer_restart(rs485_ll_t *driver)
 {
-    driver->port.timer_start(driver->port.context, RS485_LL_T3_5_US);
+    driver->port.timer_start(driver->port.context, RS485_LL_T3_5_TIMEOUT_US);
     driver->timer_phase = RS485_LL_TIMER_T3_5;
 }
 
@@ -81,38 +81,23 @@ static void rs485_ll_process_rx_byte(rs485_ll_t *driver, uint8_t byte)
     uint32_t silence_us = 0U;
 
     /*
-     * The DMA half/full flags timestamp each received byte (2-byte circular
-     * buffer: HT and TC alternate once per byte). TIM3 measures from the
-     * previous DMA service. The guard phase lets a byte completing at the
-     * t3.5 boundary be classified before the candidate is published.
+     * TIM3 runs to t3.5 + guard (1875 us). This leaves the counter running
+     * across the exact t3.5 edge so the DMA ISR can distinguish 1749 from
+     * 1750 us even if TIM3's update IRQ has not run yet.
      */
     if (driver->timer_phase == RS485_LL_TIMER_T3_5) {
         if (driver->port.timer_update_pending(driver->port.context)) {
-            driver->port.timer_update_clear(driver->port.context);
-            driver->port.timer_start(driver->port.context, RS485_LL_T3_5_GUARD_US);
-            driver->timer_phase = RS485_LL_TIMER_GUARD;
-        }
-    }
-
-    if ((driver->timer_phase == RS485_LL_TIMER_GUARD) &&
-        driver->port.timer_update_pending(driver->port.context)) {
-        rs485_ll_complete_candidate(driver);
-    }
-
-    if (driver->timer_phase == RS485_LL_TIMER_T3_5) {
-        elapsed_us = driver->port.timer_counter(driver->port.context);
-    } else if (driver->timer_phase == RS485_LL_TIMER_GUARD) {
-        elapsed_us = RS485_LL_T3_5_US +
-                     driver->port.timer_counter(driver->port.context);
-    }
-
-    if ((driver->timer_phase != RS485_LL_TIMER_IDLE) &&
-        (elapsed_us > RS485_LL_CHAR_TIME_US)) {
-        silence_us = elapsed_us - RS485_LL_CHAR_TIME_US;
-        if (silence_us >= RS485_LL_T3_5_US) {
             rs485_ll_complete_candidate(driver);
-        } else if (silence_us > RS485_LL_T1_5_US) {
-            (void)app_rtos_rx_interchar_gap_from_isr(silence_us);
+        } else {
+            elapsed_us = driver->port.timer_counter(driver->port.context);
+            if (elapsed_us > RS485_LL_CHAR_TIME_US) {
+                silence_us = elapsed_us - RS485_LL_CHAR_TIME_US;
+                if (silence_us >= RS485_LL_T3_5_US) {
+                    rs485_ll_complete_candidate(driver);
+                } else if (silence_us > RS485_LL_T1_5_US) {
+                    (void)app_rtos_rx_interchar_gap_from_isr(silence_us);
+                }
+            }
         }
     }
 
@@ -340,9 +325,6 @@ void rs485_ll_tim3_irq_handler(rs485_ll_t *driver)
 
     driver->port.timer_update_clear(driver->port.context);
     if (driver->timer_phase == RS485_LL_TIMER_T3_5) {
-        driver->port.timer_start(driver->port.context, RS485_LL_T3_5_GUARD_US);
-        driver->timer_phase = RS485_LL_TIMER_GUARD;
-    } else if (driver->timer_phase == RS485_LL_TIMER_GUARD) {
         rs485_ll_complete_candidate(driver);
     }
 }
