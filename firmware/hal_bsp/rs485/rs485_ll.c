@@ -320,13 +320,10 @@ void rs485_ll_usart2_irq_handler(rs485_ll_t *driver)
 
     if (driver->port.uart_error_pending(driver->port.context)) {
         driver->port.clear_uart_errors(driver->port.context);
-        if (driver->tx_state == RS485_LL_TX_IDLE) {
+        if ((driver->tx_state == RS485_LL_TX_IDLE) ||
+            (driver->tx_state == RS485_LL_TX_PREPARING)) {
             ++driver->uart_errors;
             rs485_ll_discard_rx_candidate(driver);
-            if (!driver->port.recover_rx_dma(driver->port.context)) {
-                ++driver->rx_recovery_failures;
-                driver->started = false;
-            }
         }
     }
 
