@@ -103,7 +103,8 @@ static bool rs485_stm32_rx_enable(void *context, bool enabled)
         return true;
     }
 
-    if (!rs485_stm32_disable_stream(DMA1_Stream5)) return false;
+    /* RX re-arm is also called from USART TC ISR; never spin here. */
+    if ((DMA1_Stream5->CR & DMA_SxCR_EN) != 0U) return false;
     DMA1->HIFCR = RS485_DMA_RX_CLEAR_FLAGS;
     {
         /* Clear stale RXNE / error state before opening the receive window. */
@@ -194,7 +195,6 @@ static bool rs485_stm32_start_tx_dma(void *context, const uint8_t *data, size_t 
         ((DMA1_Stream6->CR & DMA_SxCR_EN) != 0U)) {
         return false;
     }
-    if (!rs485_stm32_disable_stream(DMA1_Stream6)) return false;
 
     DMA1->HIFCR = RS485_DMA_TX_CLEAR_FLAGS;
     DMA1_Stream6->PAR = (uint32_t)(uintptr_t)&USART2->DR;
@@ -225,9 +225,13 @@ static bool rs485_stm32_take_tx_dma_event(void *context,
 
 static void rs485_stm32_stop_tx_dma(void *context)
 {
+    uint32_t short_wait = 8U;
     (void)context;
     LL_USART_DisableDMAReq_TX(USART2);
-    (void)rs485_stm32_disable_stream(DMA1_Stream6);
+    DMA1_Stream6->CR &= ~DMA_SxCR_EN;
+    while (((DMA1_Stream6->CR & DMA_SxCR_EN) != 0U) && (short_wait > 0U)) {
+        --short_wait;
+    }
 }
 
 static void rs485_stm32_set_tc_irq_enabled(void *context, bool enabled)
