@@ -66,7 +66,7 @@ STM32F407VET6 + FreeRTOS 的阀门 / 流量闭环测控原型：真实步进电�
 
 ## 4. 环境与命令
 
-- 硬件：STM32F407VET6 开发板（型号待填）、ST-Link、TMC2209 + 42 双出轴步进 + 24V 电源、AS5047P 或 MT6816、SP3485、TJA1050 + USB-CAN、V/I 模块 + 150Ω 采样电阻、W25Q64、双常闭急停、光电限位、逻辑分析仪、USB-TTL、掉电测试副板。
+- 硬件：嘉立创·天空星 STM32F407VET6 青春版核心板，PCB V1.0（型号与版本由用户确认）；名义 HSE 8MHz、LSE 未贴装、Type-C USB、TF 卡座、板载 LED PB2、用户按键 PA0；用户确认无板载 Ethernet PHY，青春版板载 SPI Flash 未贴装。官方资料注明 2×40P 外扩排针和 2×5P 调试排针默认未焊接，实际焊接状态待目视确认。另有 ST-Link、TMC2209 + 42 双出轴步进 + 24V 电源、AS5047P 或 MT6816、SP3485、TJA1050 + USB-CAN、V/I 模块 + 150Ω 采样电阻、外接 W25Q64、双常闭急停、光电限位、逻辑分析仪、USB-TTL、掉电测试副板。
 
 - 工具：STM32CubeIDE 1.19.0（内置 CubeMX；固件使用 IDE 管理的 GNU Make 构建）+ STM32CubeProgrammer；主机测试使用 GCC + CMake + Ninja + Unity；另有 PulseView、VOFA+、Modbus Poll / QModMaster、Python（pyserial、pymodbus）。详见规范 §6。
 
@@ -181,7 +181,7 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 ## 9. 当前状态（每次会话结束前更新这一节）
 
 - 更新日期：2026-12-10
-- 阶段：W1 正在按整周交付模式开发。Modbus 主机侧基础已合并到 main；W1 的真实 CubeIDE 工程、板级 LL 驱动、下载调试和实物验收尚未完成。
+- 阶段：W1 正在按整周交付模式开发。Modbus 主机侧基础已合并到 main；用户已确认开发板为嘉立创·天空星 STM32F407VET6 青春版 PCB V1.0，官方板卡资源已核对。W1 的真实 CubeIDE 工程、板级 LL 驱动、下载调试和实物验收尚未完成。
 - main 基线：`29a8881`（PR #5 合并后）。当前 W1 开发分支：`feat/w1-firmware-integration`；最新功能代码提交 `3267ff0`，其后的提交仅同步交接文档；尚未创建周交付 PR，也未合并。
 - 已合并的主机基础：CMake / Unity v2.6.1 主机测试骨架及 CI；Modbus RTU CRC16、FC01/03/04/05/06/10 请求解析、正常响应、异常响应、通用 RAM 寄存器访问。首个正式寄存器为 Holding Register `0x0000`（SP，0.01%，范围 0–10000），FC03 可读，FC06/FC10 仅在应用授权下允许单播写入，仅 RAM 保存，广播不能修改 SP；其他设备寄存器地址继续待评审。
 - 当前 W1 分支新增：`firmware/protocol/modbus_rtu_rx.c/.h` 提供 256 字节 ADU 上限、t3.5 完帧接口和三槽 SPSC 帧队列；`firmware/app/mb_comm_service.c/.h` 提供 Task_Comm 独占 SP 快照服务和非阻塞 Task_Control 发布回调；`firmware/app/rtos_app.c/.h` 创建四个静态 CMSIS_V2 任务、静态 SP 队列、心跳和 RX 事件通知。Task_Comm 用短临界区包围接收队列的复制/释放，保护优先级 6 ISR 生产者与任务消费者共享的元数据；协议处理与发送位于临界区外。新增 RTOS/CMSIS API mock 编译检查。
@@ -189,10 +189,10 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 - 待评审的实现策略：SP 发布回调若无法将新设定值放入 Task_Control 队列，则本次 Modbus 写不更新服务快照且不发送响应；RTU 接收队列满时丢弃当前整帧直到 t3.5 后恢复；SP 队列深度暂定 4。以上过载策略和队列深度需在周交付 PR 合并前向用户说明并确认，必要时先更新设计文档再改代码。RS485 目标驱动尚未实现；在编写前需明确 USART IDLE 事件、DMA 缓冲区推进与 t1.5/t3.5 判帧之间的时序处理，不能仅凭主机收帧器测试宣称 Modbus RTU 时序已合规。
 - FreeRTOS 初始任务栈分配暂为 Control 512、Comm 512、Storage 384、Monitor 256 个 StackType_t 单位；必须在目标板运行后测量 high-water mark，再按实测调整，当前不是已验收值。
 - 设计基线：规范 v1.0.2 已登记用户确认的故障处置。急停回路断线、堵转和驱动故障立即停 STEP、关驱动并锁存。4–20mA 传感器故障默认保持当前阀位，符合 §2.4 的全部条件才允许按位置闭环移动到所配置的工艺安全开度。
-- 硬件待确认：开发板具体型号、PCB 版本与原理图；HSE 晶振实际频率（规范中的 8MHz 只是待核候选）；TMC2209 模块型号及 EN 电阻、编码器型号、V/I 模块量程与 0V 输入时输出电流、CAN 收发器型号与供电。不能把设计引脚表当作已实物核对的板级事实。
-- 当前硬件文档：`docs/01_hardware_map.md` 记录设计分配和核验清单；未收到板卡信息前，板级冲突、HSE、BOR、实测引脚和电气连接均标记待确认/待测。
-- 下一步（仍按 W1 整周交付）：收到开发板正反面照片、板卡型号/PCB 版本和原理图后，确认 HSE；生成 STM32CubeIDE 1.19.0 的 `.ioc`、`.project`、`.cproject` 和 GNU Make 工程；完成 USART2 + DMA + IDLE、TIM3 t3.5、RS485 DE/DMA/TC LL 驱动；将 RTU 接收器和 SP 服务接入 Task_Comm/Task_Control；执行真实 CubeIDE 编译、ST-Link 下载和 TX/RX/DE 波形验证。
-- 阻塞：缺少开发板型号、原理图及 HSE 实际频率，不能安全生成可直接下载的板级 CubeIDE 配置。主机侧可移植模块和 RTOS 逻辑骨架已完成；BOR、ST-Link 下载、TX/RX/DE 波形和实物测试须由真实板卡验证。
+- 硬件待确认：开发板型号和 PCB V1.0 已由用户确认；立创官方资料确认天空星青春版 HSE 8MHz、LSE 未贴装、PA0 用户按键、PB2 板载 LED、PD3 TF 检测、PA11/PA12 USB、PA13/PA14 SWD、TF 使用 SDIO、板载 SPI Flash 未贴装。HSE 晶振丝印、排针实际焊接状态、引脚连通性及 ST-Link DEV_ID 仍待实物确认。**已发现原 HIL ADC1_IN0/PA0 与板载用户按键冲突**；等待用户确认是否按规范中的备选方案改为 PC0/ADC1_IN10。其余 TMC2209 模块型号及 EN 电阻、编码器型号、V/I 模块量程与 0V 输入时输出电流、CAN 收发器型号与供电仍待确认。
+- 当前硬件文档：`docs/01_hardware_map.md` 已登记用户确认的天空星青春版 PCB V1.0，并按立创官方资料补入板载资源、默认未焊接排针和已知引脚占用；`docs/w1_cubeide_configuration.md` 已更新 8MHz HSE 时钟树候选。BOR、实测引脚连通性、电气连接、晶振丝印及排针焊接状态仍待实测。
+- 下一步（仍按 W1 整周交付）：先由用户确认 HIL ADC 是否从 PA0 改为 PC0/ADC1_IN10；按确认后的引脚方案更新 `docs/00_system_design_spec.md` §1.2 和 §8，再生成 STM32CubeIDE 1.19.0 的 `.ioc`、`.project`、`.cproject` 和 GNU Make 工程；完成 USART2 + DMA + IDLE、TIM3 t3.5、RS485 DE/DMA/TC LL 驱动；将 RTU 接收器和 SP 服务接入 Task_Comm/Task_Control；执行真实 CubeIDE 编译、ST-Link 下载和 TX/RX/DE 波形验证。
+- 当前配置门槛：开发板型号和 8MHz HSE 已有用户信息及立创官方资料支持，不再因板卡身份阻塞；但原设计 PA0 已接板载用户按键，ADC 引脚变更须经用户确认后才能更新设计基线并生成最终 `.ioc`。晶振丝印、排针焊接、BOR、ST-Link 下载、TX/RX/DE 波形和实物测试仍须由真实板卡验证。
 - 自检：最新 W1 分支 Push CI（运行 `48452400927`）通过；已审查新增模块的内存边界、三帧队列满/溢出恢复、SP 授权、广播静默、FC10 越界、队列发布失败、静态 RTOS 对象和 ISR/任务边界；新增 Task_Comm 短临界区保护队列复制/释放。实际 CubeIDE 固件编译、FreeRTOS 目标 ABI 验证、ST-Link 下载、BOR 截图、RS485 波形和整机硬件验证尚未执行。
 
 ## 10. 会话收尾清单
