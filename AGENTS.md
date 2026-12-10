@@ -182,7 +182,7 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 
 - 更新日期：2026-12-10
 - 阶段：W1 正在按整周交付模式开发。Modbus 主机侧基础已合并到 main；W1 的真实 CubeIDE 工程、板级 LL 驱动、下载调试和实物验收尚未完成。
-- main 基线：`29a8881`（PR #5 合并后）。当前 W1 开发分支：`feat/w1-firmware-integration`，最新提交 `3267ff0`；尚未创建周交付 PR，也未合并。
+- main 基线：`29a8881`（PR #5 合并后）。当前 W1 开发分支：`feat/w1-firmware-integration`，最新提交 `7b67b3b`（文档状态同步；最新代码提交 `3267ff0`）；尚未创建周交付 PR，也未合并。
 - 已合并的主机基础：CMake / Unity v2.6.1 主机测试骨架及 CI；Modbus RTU CRC16、FC01/03/04/05/06/10 请求解析、正常响应、异常响应、通用 RAM 寄存器访问。首个正式寄存器为 Holding Register `0x0000`（SP，0.01%，范围 0–10000），FC03 可读，FC06/FC10 仅在应用授权下允许单播写入，仅 RAM 保存，广播不能修改 SP；其他设备寄存器地址继续待评审。
 - 当前 W1 分支新增：`firmware/protocol/modbus_rtu_rx.c/.h` 提供 256 字节 ADU 上限、t3.5 完帧接口和三槽 SPSC 帧队列；`firmware/app/mb_comm_service.c/.h` 提供 Task_Comm 独占 SP 快照服务和非阻塞 Task_Control 发布回调；`firmware/app/rtos_app.c/.h` 创建四个静态 CMSIS_V2 任务、静态 SP 队列、心跳和 RX 事件通知。Task_Comm 用短临界区包围接收队列的复制/释放，保护优先级 6 ISR 生产者与任务消费者共享的元数据；协议处理与发送位于临界区外。新增 RTOS/CMSIS API mock 编译检查。
 - 测试：原 42 项 Unity 用例 + 新增 18 项 = 60 项；CTest 目标 5 个。最新提交 `3267ff0` 的 GitHub Actions Push CI 运行 `48452400927` 已通过：GCC/CMake 配置、编译、CTest，以及 RTOS 应用层的 mock API 严格编译检查。mock 检查不是实际 STM32/CubeIDE 构建。
