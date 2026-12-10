@@ -104,16 +104,27 @@ static bool rs485_stm32_rx_enable(void *context, bool enabled)
     }
 
     /* RX re-arm is also called from USART TC ISR; never spin here. */
+    uint32_t dma_status;
+    uint32_t uart_status;
+    bool preserve_pending;
     if ((DMA1_Stream5->CR & DMA_SxCR_EN) != 0U) return false;
-    DMA1->HIFCR = RS485_DMA_RX_CLEAR_FLAGS;
-    {
-        /* Clear stale RXNE / error state before opening the receive window. */
-        volatile uint32_t status = USART2->SR;
-        volatile uint32_t data = USART2->DR;
-        (void)status;
-        (void)data;
+
+    dma_status = DMA1->HISR & (RS485_DMA_RX_ERROR_FLAGS | RS485_DMA_RX_EVENT_FLAGS);
+    uart_status = USART2->SR;
+    preserve_pending = (dma_status != 0U) || ((uart_status & USART_SR_RXNE) != 0U);
+    if (!preserve_pending) {
+        DMA1->HIFCR = RS485_DMA_RX_CLEAR_FLAGS;
+        {
+            /* Clear stale RXNE / error state before opening the receive window. */
+            volatile uint32_t status = USART2->SR;
+            volatile uint32_t data = USART2->DR;
+            (void)status;
+            (void)data;
+        }
+        DMA1_Stream5->NDTR = 2U;
+    } else if (dma_status == 0U) {
+        DMA1_Stream5->NDTR = 2U;
     }
-    DMA1_Stream5->NDTR = 2U;
     DMA1_Stream5->CR |= DMA_SxCR_EN;
     LL_USART_EnableDMAReq_RX(USART2);
     USART2->CR1 |= USART_CR1_RE;
