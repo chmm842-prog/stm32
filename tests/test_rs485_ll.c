@@ -240,30 +240,15 @@ static void queue_rx_event(rs485_ll_rx_dma_event_t event, uint8_t byte)
 static void deliver_rx_byte(uint8_t byte, uint16_t elapsed_since_previous_dma_irq)
 {
     if (driver.timer_phase == RS485_LL_TIMER_T3_5) {
-        if (elapsed_since_previous_dma_irq >= RS485_LL_T3_5_US) {
-            mock_port.timer_update = true;
-            mock_port.timer_count = 0U;
-        } else {
-            mock_port.timer_update = false;
-            mock_port.timer_count = elapsed_since_previous_dma_irq;
-        }
-    } else if (driver.timer_phase == RS485_LL_TIMER_GUARD) {
-        if (elapsed_since_previous_dma_irq >= RS485_LL_T3_5_US) {
-            mock_port.timer_count = (uint16_t)(elapsed_since_previous_dma_irq - RS485_LL_T3_5_US);
-        } else {
-            mock_port.timer_count = 0U;
-        }
-        mock_port.timer_update = mock_port.timer_count >= RS485_LL_T3_5_GUARD_US;
+        mock_port.timer_update = elapsed_since_previous_dma_irq >= RS485_LL_T3_5_TIMEOUT_US;
+        mock_port.timer_count = (uint16_t)elapsed_since_previous_dma_irq;
     }
     queue_rx_event(RS485_LL_RX_DMA_BYTE, byte);
     rs485_ll_dma_rx_irq_handler(&driver);
 }
 
-static void fire_t3_5_and_guard(void)
+static void fire_t3_5_timeout(void)
 {
-    mock_port.timer_update = true;
-    rs485_ll_tim3_irq_handler(&driver);
-    TEST_ASSERT_EQUAL_UINT(RS485_LL_TIMER_GUARD, driver.timer_phase);
     mock_port.timer_update = true;
     rs485_ll_tim3_irq_handler(&driver);
     TEST_ASSERT_EQUAL_UINT(RS485_LL_TIMER_IDLE, driver.timer_phase);
@@ -367,7 +352,7 @@ static void test_t1_5_exact_boundary_is_accepted_and_one_microsecond_over_is_dis
     deliver_rx_byte(0x33U, 838U); /* 838 - 87 = 751 us: invalidate whole ADU. */
     TEST_ASSERT_TRUE(rx_candidate_invalid);
     TEST_ASSERT_EQUAL_UINT(0U, rx_candidate_length);
-    fire_t3_5_and_guard();
+    fire_t3_5_timeout();
     TEST_ASSERT_EQUAL_UINT(0U, completed_frame_count);
     TEST_ASSERT_FALSE(rx_candidate_invalid);
 }
@@ -375,25 +360,16 @@ static void test_t1_5_exact_boundary_is_accepted_and_one_microsecond_over_is_dis
 static void test_t3_5_boundary_guard_distinguishes_1749_from_1750_microseconds(void)
 {
     deliver_rx_byte(0xA1U, 0U);
-    mock_port.timer_update = true;
-    rs485_ll_tim3_irq_handler(&driver);
-    TEST_ASSERT_EQUAL_UINT(RS485_LL_TIMER_GUARD, driver.timer_phase);
-    mock_port.timer_count = 86U; /* 1750 + 86 - 87 = 1749 us. */
-    mock_port.timer_update = false;
-    queue_rx_event(RS485_LL_RX_DMA_BYTE, 0xA2U);
-    rs485_ll_dma_rx_irq_handler(&driver);
+    deliver_rx_byte(0xA2U, 1836U); /* 1836 - 87 = 1749 us: still inside t3.5. */
     TEST_ASSERT_TRUE(rx_candidate_invalid);
     TEST_ASSERT_EQUAL_UINT(0U, completed_frame_count);
+    fire_t3_5_timeout();
+    TEST_ASSERT_FALSE(rx_candidate_invalid);
 
     /* A fresh driver instance for the exact t3.5 boundary. */
     setUp();
     deliver_rx_byte(0xB1U, 0U);
-    mock_port.timer_update = true;
-    rs485_ll_tim3_irq_handler(&driver);
-    mock_port.timer_count = 87U; /* 1750 + 87 - 87 = 1750 us. */
-    mock_port.timer_update = false;
-    queue_rx_event(RS485_LL_RX_DMA_BYTE, 0xB2U);
-    rs485_ll_dma_rx_irq_handler(&driver);
+    deliver_rx_byte(0xB2U, 1837U); /* 1837 - 87 = 1750 us: finish prior frame. */
     TEST_ASSERT_EQUAL_UINT(1U, completed_frame_count);
     TEST_ASSERT_EQUAL_UINT(1U, completed_frame_length);
     TEST_ASSERT_EQUAL_HEX8(0xB1U, completed_frame[0]);
@@ -402,10 +378,10 @@ static void test_t3_5_boundary_guard_distinguishes_1749_from_1750_microseconds(v
     TEST_ASSERT_EQUAL_HEX8(0xB2U, rx_candidate[0]);
 }
 
-static void test_t3_5_timer_completes_frame_after_guard_if_no_more_bytes_arrive(void)
+static void test_t3_5_timer_completes_frame_after_boundary_guard_if_no_more_bytes_arrive(void)
 {
     deliver_rx_byte(0x01U, 0U);
-    fire_t3_5_and_guard();
+    fire_t3_5_timeout();
     TEST_ASSERT_EQUAL_UINT(1U, completed_frame_count);
     TEST_ASSERT_EQUAL_UINT(1U, completed_frame_length);
     TEST_ASSERT_EQUAL_HEX8(0x01U, completed_frame[0]);
@@ -420,7 +396,7 @@ static void test_dma_overrun_discards_candidate_and_recovers_after_t3_5(void)
     TEST_ASSERT_EQUAL_UINT32(1U, driver.rx_overruns);
     TEST_ASSERT_EQUAL_UINT32(1U, mock_port.rx_recover_count);
     TEST_ASSERT_TRUE(rx_candidate_invalid);
-    fire_t3_5_and_guard();
+    fire_t3_5_timeout();
     TEST_ASSERT_FALSE(rx_candidate_invalid);
     deliver_rx_byte(0x02U, 0U);
     TEST_ASSERT_EQUAL_UINT(1U, rx_candidate_length);
@@ -434,7 +410,7 @@ static void test_dma_and_uart_errors_drop_candidate_until_gap(void)
     TEST_ASSERT_EQUAL_UINT32(1U, driver.rx_dma_errors);
     TEST_ASSERT_TRUE(rx_candidate_invalid);
 
-    fire_t3_5_and_guard();
+    fire_t3_5_timeout();
     deliver_rx_byte(0x02U, 0U);
     mock_port.uart_error = true;
     rs485_ll_usart2_irq_handler(&driver);
@@ -448,7 +424,7 @@ static void test_tx_refuses_active_rx_low_bus_or_pending_dma(void)
     deliver_rx_byte(0x01U, 0U);
     TEST_ASSERT_FALSE(rs485_ll_tx_start(&driver, response, sizeof(response)));
 
-    fire_t3_5_and_guard();
+    fire_t3_5_timeout();
     mock_port.rx_line_high = false;
     TEST_ASSERT_FALSE(rs485_ll_tx_start(&driver, response, sizeof(response)));
     mock_port.rx_line_high = true;
@@ -573,7 +549,7 @@ int main(void)
     RUN_TEST(test_start_enables_rx_and_keeps_de_low);
     RUN_TEST(test_t1_5_exact_boundary_is_accepted_and_one_microsecond_over_is_discarded);
     RUN_TEST(test_t3_5_boundary_guard_distinguishes_1749_from_1750_microseconds);
-    RUN_TEST(test_t3_5_timer_completes_frame_after_guard_if_no_more_bytes_arrive);
+    RUN_TEST(test_t3_5_timer_completes_frame_after_boundary_guard_if_no_more_bytes_arrive);
     RUN_TEST(test_dma_overrun_discards_candidate_and_recovers_after_t3_5);
     RUN_TEST(test_dma_and_uart_errors_drop_candidate_until_gap);
     RUN_TEST(test_tx_refuses_active_rx_low_bus_or_pending_dma);
