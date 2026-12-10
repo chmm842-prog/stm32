@@ -18,6 +18,7 @@ typedef struct {
     bool rx_enabled;
     bool rx_line_high;
     bool rx_pending;
+    bool rx_event_during_disable;
     bool de_high;
     bool timer_running;
     bool timer_update;
@@ -63,6 +64,8 @@ static bool mock_rx_enable(void *context, bool enabled)
     mock_port_t *mock = (mock_port_t *)context;
     if (!mock->rx_enable_ok) return false;
     mock->rx_enabled = enabled;
+    if (!enabled && mock->rx_event_during_disable) mock->rx_pending = true;
+    if (enabled) mock->rx_pending = false;
     return true;
 }
 
@@ -445,6 +448,17 @@ static void test_tx_refuses_active_rx_low_bus_or_pending_dma(void)
     TEST_ASSERT_FALSE(mock_port.de_high);
 }
 
+static void test_tx_refuses_rx_event_arriving_while_disabling_rx_dma(void)
+{
+    const uint8_t response[] = {0x01U, 0x03U, 0x00U, 0x00U};
+    mock_port.rx_event_during_disable = true;
+    TEST_ASSERT_FALSE(rs485_ll_tx_start(&driver, response, sizeof(response)));
+    TEST_ASSERT_EQUAL_UINT(RS485_LL_TX_IDLE, driver.tx_state);
+    TEST_ASSERT_FALSE(mock_port.de_high);
+    TEST_ASSERT_TRUE(mock_port.rx_enabled);
+    TEST_ASSERT_FALSE(mock_port.rx_pending);
+}
+
 static void test_tx_owns_copy_and_releases_de_only_after_usart_tc(void)
 {
     uint8_t response[] = {0x01U, 0x03U, 0x02U, 0x12U, 0x34U};
@@ -537,6 +551,7 @@ int main(void)
     RUN_TEST(test_dma_overrun_discards_candidate_and_recovers_after_t3_5);
     RUN_TEST(test_dma_and_uart_errors_drop_candidate_until_gap);
     RUN_TEST(test_tx_refuses_active_rx_low_bus_or_pending_dma);
+    RUN_TEST(test_tx_refuses_rx_event_arriving_while_disabling_rx_dma);
     RUN_TEST(test_tx_owns_copy_and_releases_de_only_after_usart_tc);
     RUN_TEST(test_tx_dma_error_still_waits_for_usart_tc_before_deasserting_de);
     RUN_TEST(test_tx_dma_error_before_first_byte_releases_de_without_waiting_for_tc);
