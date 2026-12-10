@@ -71,6 +71,7 @@ static void rs485_ll_mark_rx_fault(rs485_ll_t *driver, bool dma_error)
     rs485_ll_discard_rx_candidate(driver);
     if (!driver->port.recover_rx_dma(driver->port.context)) {
         ++driver->rx_recovery_failures;
+        driver->started = false;
     }
 }
 
@@ -211,6 +212,10 @@ bool rs485_ll_tx_start(void *context, const uint8_t *adu, size_t adu_length)
     if (!driver->port.rx_enable(driver->port.context, false)) {
         driver->tx_state = RS485_LL_TX_IDLE;
         ++driver->tx_start_rejections;
+        if (!driver->port.rx_enable(driver->port.context, true)) {
+            ++driver->rx_recovery_failures;
+            driver->started = false;
+        }
         driver->port.irq_restore(driver->port.context, irq_state);
         return false;
     }
@@ -221,7 +226,10 @@ bool rs485_ll_tx_start(void *context, const uint8_t *adu, size_t adu_length)
                                    driver->tx_buffer,
                                    adu_length)) {
         driver->port.set_de(driver->port.context, false);
-        (void)driver->port.rx_enable(driver->port.context, true);
+        if (!driver->port.rx_enable(driver->port.context, true)) {
+            ++driver->rx_recovery_failures;
+            driver->started = false;
+        }
         driver->tx_state = RS485_LL_TX_IDLE;
         ++driver->tx_start_rejections;
         driver->port.irq_restore(driver->port.context, irq_state);
@@ -253,15 +261,37 @@ void rs485_ll_dma_rx_irq_handler(rs485_ll_t *driver)
     }
 }
 
+static void rs485_ll_release_tx_without_data(rs485_ll_t *driver)
+{
+    driver->port.set_tc_irq_enabled(driver->port.context, false);
+    driver->port.clear_tc(driver->port.context);
+    driver->port.set_de(driver->port.context, false);
+    if (!driver->port.rx_enable(driver->port.context, true)) {
+        ++driver->rx_recovery_failures;
+        driver->started = false;
+    }
+    driver->tx_state = RS485_LL_TX_IDLE;
+    driver->rx_active = false;
+}
+
 void rs485_ll_dma_tx_irq_handler(rs485_ll_t *driver)
 {
     bool transfer_error = false;
+    bool data_started = false;
 
     if ((driver == NULL) || (driver->tx_state != RS485_LL_TX_DMA_ACTIVE)) return;
-    if (!driver->port.take_tx_dma_event(driver->port.context, &transfer_error)) return;
+    if (!driver->port.take_tx_dma_event(driver->port.context,
+                                        &transfer_error,
+                                        &data_started)) return;
 
     driver->port.stop_tx_dma(driver->port.context);
     if (transfer_error) ++driver->tx_dma_errors;
+
+    /* If DMA failed before writing any byte, no USART TC edge can follow. */
+    if (transfer_error && !data_started) {
+        rs485_ll_release_tx_without_data(driver);
+        return;
+    }
 
     /* DMA TC means the final byte reached USART DR, not the end of the wire. */
     driver->tx_state = RS485_LL_TX_WAIT_USART_TC;
@@ -277,6 +307,10 @@ void rs485_ll_usart2_irq_handler(rs485_ll_t *driver)
         if (driver->tx_state == RS485_LL_TX_IDLE) {
             ++driver->uart_errors;
             rs485_ll_discard_rx_candidate(driver);
+            if (!driver->port.recover_rx_dma(driver->port.context)) {
+                ++driver->rx_recovery_failures;
+                driver->started = false;
+            }
         }
     }
 
