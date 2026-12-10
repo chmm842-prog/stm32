@@ -60,6 +60,7 @@ The W1 branch now contains `firmware/app/rtos_app.c/.h`:
 - A static SP message queue (initial depth 4; pending review).
 - Task_Comm owns the Modbus service and publishes accepted SP updates to Task_Control.
 - USART2 IDLE and TIM3 t3.5 ISR entry points feed the portable RTU receiver and notify Task_Comm.
+- Task_Comm wraps the bounded frame copy/slot-release operation in a short `taskENTER_CRITICAL()` section so priority-6 producer ISRs cannot interleave with SPSC queue metadata updates; protocol parsing and TX startup remain outside the critical section.
 - Task heartbeats are present; watchdog supervision is not implemented in W1.
 - Initial stack allocations: Control 512, Comm 512, Storage 384, Monitor 256 StackType_t words. These are provisional until target high-water marks are measured.
 - The host CI compiles this layer against API-shape mocks only. This does not verify the actual CubeIDE/CMSIS/FreeRTOS package ABI.
