@@ -65,12 +65,16 @@ static bool mock_rx_enable(void *context, bool enabled)
     mock_port_t *mock = (mock_port_t *)context;
     if (!mock->rx_enable_ok) return false;
     mock->rx_enabled = enabled;
-    if (!enabled && mock->rx_event_during_disable) mock->rx_pending = true;
+    if (!enabled && mock->rx_event_during_disable) {
+        mock->rx_pending = true;
+        mock->rx_events[mock->rx_write % 8U].event = RS485_LL_RX_DMA_BYTE;
+        mock->rx_events[mock->rx_write % 8U].byte = 0x5AU;
+        ++mock->rx_write;
+    }
     if (!enabled && mock->uart_error_during_disable) {
         mock->uart_error = true;
         rs485_ll_usart2_irq_handler(&driver);
     }
-    if (enabled) mock->rx_pending = false;
     return true;
 }
 
@@ -92,6 +96,7 @@ static rs485_ll_rx_dma_event_t mock_take_rx_dma_event(void *context, uint8_t *by
     if (mock->rx_read == mock->rx_write) return RS485_LL_RX_DMA_NONE;
     event = mock->rx_events[mock->rx_read % 8U];
     ++mock->rx_read;
+    if (mock->rx_read == mock->rx_write) mock->rx_pending = false;
     if (event.event == RS485_LL_RX_DMA_BYTE) *byte = event.byte;
     return event.event;
 }
@@ -461,7 +466,11 @@ static void test_tx_refuses_rx_event_arriving_while_disabling_rx_dma(void)
     TEST_ASSERT_EQUAL_UINT(RS485_LL_TX_IDLE, driver.tx_state);
     TEST_ASSERT_FALSE(mock_port.de_high);
     TEST_ASSERT_TRUE(mock_port.rx_enabled);
+    TEST_ASSERT_TRUE(mock_port.rx_pending);
+    rs485_ll_dma_rx_irq_handler(&driver);
     TEST_ASSERT_FALSE(mock_port.rx_pending);
+    TEST_ASSERT_EQUAL_UINT(1U, rx_candidate_length);
+    TEST_ASSERT_EQUAL_HEX8(0x5AU, rx_candidate[0]);
 }
 
 static void test_tx_refuses_uart_error_during_rx_dma_disable(void)
