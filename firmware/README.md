@@ -40,4 +40,4 @@ The W1 branch now contains:
 - `app/app_rs485_modbus.c/.h`: startup wrapper connecting the LL TX adapter to Task_Comm.
 - `tests/test_rs485_ll.c`: deterministic DMA / TIM / USART mocks covering t1.5, t3.5, recovery, TX ownership and USART TC direction release.
 
-See [RS485 integration and bring-up guide](hal_bsp/rs485/README.md) for IRQ hooks and startup order. The 13 host mock cases are included in the successful branch CI (CTest 12/12); they do not replace CubeIDE target compilation or logic-analyzer evidence.
+See [RS485 integration and bring-up guide](hal_bsp/rs485/README.md) for IRQ hooks and startup order. The 14 host mock cases are included in the successful branch CI (CTest 12/12); they do not replace CubeIDE target compilation or logic-analyzer evidence.
