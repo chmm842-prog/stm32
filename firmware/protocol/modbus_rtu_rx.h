@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define MB_RTU_RX_CAPACITY  MB_RTU_MAX_ADU_SIZE
+#define MB_RTU_RX_CAPACITY   MB_RTU_MAX_ADU_SIZE
 #define MB_RTU_RX_SLOT_COUNT 3U
 
 typedef enum {
@@ -27,6 +27,7 @@ typedef struct {
     volatile uint8_t write_index;
     volatile bool full;
     bool overflowed;
+    bool drop_until_gap;
 } mb_rtu_rx_t;
 
 /*
@@ -41,9 +42,10 @@ void mb_rtu_rx_init(mb_rtu_rx_t *receiver);
  * A frame is not complete until mb_rtu_rx_on_gap_timeout() reports t3.5.
  * Length is in bytes. A null data pointer is valid only for zero length.
  * A three-slot SPSC queue permits up to three completed frames to wait for
- * Task_Comm. If all slots are occupied, returns BUSY and drops this chunk.
- * An oversized candidate is discarded until the next t3.5 timeout.
- * ISR-callable; producer calls must be serialized with the TIM3 timeout ISR.
+ * Task_Comm. If full, the entire next frame is discarded through its t3.5
+ * gap, even if a queue slot becomes free during that frame. An oversized
+ * candidate is likewise discarded until t3.5. ISR-callable; producer calls
+ * must be serialized with the TIM3 timeout ISR.
  */
 mb_rtu_rx_status_t mb_rtu_rx_append(
     mb_rtu_rx_t *receiver,

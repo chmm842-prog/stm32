@@ -45,7 +45,7 @@ void test_rx_empty_t3_5_timeout_does_not_publish_a_frame(void)
     TEST_ASSERT_EQUAL(MB_RTU_RX_NO_FRAME, mb_rtu_rx_on_gap_timeout(&receiver));
 }
 
-void test_rx_three_completed_frames_queue_in_order_and_recovers_after_full(void)
+void test_rx_three_completed_frames_queue_in_order_and_drops_whole_frame_when_full(void)
 {
     uint8_t first[8];
     uint8_t second[8];
@@ -66,16 +66,14 @@ void test_rx_three_completed_frames_queue_in_order_and_recovers_after_full(void)
     TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_append(&receiver, third, sizeof(third)));
     TEST_ASSERT_EQUAL(MB_RTU_RX_FRAME_READY, mb_rtu_rx_on_gap_timeout(&receiver));
 
-    TEST_ASSERT_EQUAL(MB_RTU_RX_BUSY, mb_rtu_rx_append(&receiver, fourth, sizeof(fourth)));
-    TEST_ASSERT_EQUAL(MB_RTU_RX_BUSY, mb_rtu_rx_on_gap_timeout(&receiver));
-
+    TEST_ASSERT_EQUAL(MB_RTU_RX_BUSY, mb_rtu_rx_append(&receiver, fourth, 4U));
     TEST_ASSERT_EQUAL(MB_RTU_RX_OK,
                       mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
     TEST_ASSERT_EQUAL_UINT(sizeof(first), length);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(first, output, sizeof(first));
 
-    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_append(&receiver, fourth, sizeof(fourth)));
-    TEST_ASSERT_EQUAL(MB_RTU_RX_FRAME_READY, mb_rtu_rx_on_gap_timeout(&receiver));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_BUSY, mb_rtu_rx_append(&receiver, &fourth[4], 4U));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_BUSY, mb_rtu_rx_on_gap_timeout(&receiver));
 
     TEST_ASSERT_EQUAL(MB_RTU_RX_OK,
                       mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
@@ -83,11 +81,14 @@ void test_rx_three_completed_frames_queue_in_order_and_recovers_after_full(void)
     TEST_ASSERT_EQUAL(MB_RTU_RX_OK,
                       mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
     TEST_ASSERT_EQUAL_HEX8_ARRAY(third, output, sizeof(third));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_NO_FRAME,
+                      mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
+
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_append(&receiver, fourth, sizeof(fourth)));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_FRAME_READY, mb_rtu_rx_on_gap_timeout(&receiver));
     TEST_ASSERT_EQUAL(MB_RTU_RX_OK,
                       mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
     TEST_ASSERT_EQUAL_HEX8_ARRAY(fourth, output, sizeof(fourth));
-    TEST_ASSERT_EQUAL(MB_RTU_RX_NO_FRAME,
-                      mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
 }
 
 void test_rx_capacity_error_keeps_completed_frame_for_retry(void)
@@ -179,7 +180,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_rx_collects_multiple_dma_idle_chunks_until_t3_5);
     RUN_TEST(test_rx_empty_t3_5_timeout_does_not_publish_a_frame);
-    RUN_TEST(test_rx_three_completed_frames_queue_in_order_and_recovers_after_full);
+    RUN_TEST(test_rx_three_completed_frames_queue_in_order_and_drops_whole_frame_when_full);
     RUN_TEST(test_rx_capacity_error_keeps_completed_frame_for_retry);
     RUN_TEST(test_rx_oversized_candidate_is_discarded_until_t3_5_then_recovers);
     RUN_TEST(test_rx_residual_and_concatenated_adus_are_not_mistaken_for_valid_frames);

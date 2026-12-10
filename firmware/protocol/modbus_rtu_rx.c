@@ -27,7 +27,11 @@ mb_rtu_rx_status_t mb_rtu_rx_append(
     if (receiver == NULL) return MB_RTU_RX_BAD_ARGUMENT;
     if (length == 0U) return MB_RTU_RX_OK;
     if (data == NULL) return MB_RTU_RX_BAD_ARGUMENT;
-    if (receiver->full) return MB_RTU_RX_BUSY;
+    if (receiver->drop_until_gap) return MB_RTU_RX_BUSY;
+    if (receiver->full) {
+        receiver->drop_until_gap = true;
+        return MB_RTU_RX_BUSY;
+    }
     if (receiver->overflowed) return MB_RTU_RX_OVERFLOW;
 
     write_index = receiver->write_index;
@@ -54,6 +58,11 @@ mb_rtu_rx_status_t mb_rtu_rx_on_gap_timeout(mb_rtu_rx_t *receiver)
     uint8_t next_write_index;
 
     if (receiver == NULL) return MB_RTU_RX_BAD_ARGUMENT;
+
+    if (receiver->drop_until_gap) {
+        receiver->drop_until_gap = false;
+        return MB_RTU_RX_BUSY;
+    }
     if (receiver->full) return MB_RTU_RX_BUSY;
 
     if (receiver->overflowed) {
