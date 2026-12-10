@@ -6,8 +6,8 @@ STM32F407VET6 + FreeRTOS valve / flow closed-loop control prototype.
 
 - Design baseline: `docs/00_system_design_spec.md` v1.0.2.
 - Main branch: Modbus RTU parser, response builder and RAM register access merged.
-- W1 development branch: portable RTU frame queue and Task_Comm SP publication service are under development.
-- STM32CubeIDE project and `.ioc`: pending board model, schematic and actual HSE frequency confirmation.
+- W1 development branch: portable RTU frame queue, Task_Comm SP publication service and static CMSIS_V2 task scaffold are implemented; the branch CI also compiles the RTOS layer against API-shape mocks.
+- STM32CubeIDE project and `.ioc`: pending board model, schematic and actual HSE frequency confirmation. Mock compilation is not a real target build.
 - Hardware measurements: pending; no unmeasured values are claimed as test results.
 
 ## Host tests
@@ -23,7 +23,7 @@ cmake --build build/host
 ctest --test-dir build/host --output-on-failure
 ```
 
-The current W1 branch adds RTU receive-queue and communication-service tests to the original Modbus tests. Check GitHub Actions on the branch for the latest result.
+The current W1 branch adds RTU receive-queue and communication-service tests to the original Modbus tests, plus a compile-only CMSIS_V2 mock check. Latest branch CI: 60 Unity assertions across five CTest executables; the RTOS mock compile is separate from CTest.
 
 ## Firmware
 

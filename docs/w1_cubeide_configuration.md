@@ -53,7 +53,18 @@ PLL configuration and review timer clocks before enabling the peripherals below.
 - Static task stacks and queue storage must be sized and then verified by measured
   stack high-water marks after the generated target project exists.
 
-## 5. Code integration order
+## 5. Current application scaffold
+
+The W1 branch now contains `firmware/app/rtos_app.c/.h`:
+- Four CMSIS_V2 tasks with static TCBs and stacks.
+- A static SP message queue (initial depth 4; pending review).
+- Task_Comm owns the Modbus service and publishes accepted SP updates to Task_Control.
+- USART2 IDLE and TIM3 t3.5 ISR entry points feed the portable RTU receiver and notify Task_Comm.
+- Task heartbeats are present; watchdog supervision is not implemented in W1.
+- Initial stack allocations: Control 512, Comm 512, Storage 384, Monitor 256 StackType_t words. These are provisional until target high-water marks are measured.
+- The host CI compiles this layer against API-shape mocks only. This does not verify the actual CubeIDE/CMSIS/FreeRTOS package ABI.
+
+## 6. Code integration order
 
 1. Generate and build the minimal CubeIDE project.
 2. Confirm the actual clock tree and download / debug with ST-Link.
