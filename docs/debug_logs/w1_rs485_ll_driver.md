@@ -19,10 +19,10 @@ RX uses a two-byte circular DMA buffer (NDTR=2). DMA HT and TC alternate after e
 
 - Exactly 750 us is accepted; a measured gap above 750 us and below 1750 us invalidates the candidate.
 - At or above 1750 us, the previous candidate is completed before the new byte is appended.
-- TIM3 waits 1750 us and then a 125 us guard before publishing a no-data frame. This allows a byte completing near the t3.5 edge to be classified first.
+- TIM3 runs one 1875 us one-shot interval (PSC=83, ARR=1874). The DMA ISR can read the still-running counter across the 1750 us t3.5 edge and distinguish 1749 us from 1750 us; if no byte arrives, TIM3 publishes the candidate at 1875 us. The extra 125 us is a boundary guard, not a changed t3.5 threshold.
 - If HT and TC flags are both pending together, byte timing is no longer reconstructable; the driver discards the candidate and restarts RX DMA.
 
-The DMA ISR service timestamp includes interrupt-entry latency. The 87 us correction and 1 MHz timer resolution are not proof of target timing accuracy. Measure worst-case ISR latency and CPU load with the stepper interrupt active.
+The single-shot interval avoids losing the t3.5 boundary when the DMA and TIM3 IRQs are pending together. The DMA ISR service timestamp still includes interrupt-entry latency. The 87 us correction and 1 MHz timer resolution are not proof of target timing accuracy. Measure worst-case ISR latency and CPU load with the stepper interrupt active.
 
 ## TX state machine
 
