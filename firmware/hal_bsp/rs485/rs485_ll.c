@@ -196,6 +196,7 @@ bool rs485_ll_tx_start(void *context, const uint8_t *adu, size_t adu_length)
 
     (void)memcpy(driver->tx_buffer, adu, adu_length);
 
+    /* Recheck after copying; do not hold PRIMASK while stopping RX DMA. */
     irq_state = driver->port.irq_save(driver->port.context);
     if ((driver->tx_state != RS485_LL_TX_PREPARING) || driver->rx_active ||
         !driver->port.rx_line_idle(driver->port.context) ||
@@ -205,34 +206,49 @@ bool rs485_ll_tx_start(void *context, const uint8_t *adu, size_t adu_length)
         driver->port.irq_restore(driver->port.context, irq_state);
         return false;
     }
+    driver->port.irq_restore(driver->port.context, irq_state);
 
-    driver->port.timer_stop(driver->port.context);
-    driver->port.timer_update_clear(driver->port.context);
-    driver->timer_phase = RS485_LL_TIMER_IDLE;
+    /* The hardware adapter may need a bounded stream-disable wait; keep IRQs on. */
     if (!driver->port.rx_enable(driver->port.context, false)) {
-        driver->tx_state = RS485_LL_TX_IDLE;
         ++driver->tx_start_rejections;
         if (!driver->port.rx_enable(driver->port.context, true)) {
             ++driver->rx_recovery_failures;
             driver->started = false;
         }
-        driver->port.irq_restore(driver->port.context, irq_state);
+        driver->tx_state = RS485_LL_TX_IDLE;
         return false;
     }
 
+    irq_state = driver->port.irq_save(driver->port.context);
+    if ((driver->tx_state != RS485_LL_TX_PREPARING) ||
+        !driver->port.rx_line_idle(driver->port.context) ||
+        driver->port.rx_dma_pending(driver->port.context)) {
+        driver->tx_state = RS485_LL_TX_IDLE;
+        ++driver->tx_start_rejections;
+        driver->port.irq_restore(driver->port.context, irq_state);
+        if (!driver->port.rx_enable(driver->port.context, true)) {
+            ++driver->rx_recovery_failures;
+            driver->started = false;
+        }
+        return false;
+    }
+
+    driver->port.timer_stop(driver->port.context);
+    driver->port.timer_update_clear(driver->port.context);
+    driver->timer_phase = RS485_LL_TIMER_IDLE;
     driver->port.set_de(driver->port.context, true);
     driver->tx_state = RS485_LL_TX_DMA_ACTIVE;
     if (!driver->port.start_tx_dma(driver->port.context,
                                    driver->tx_buffer,
                                    adu_length)) {
         driver->port.set_de(driver->port.context, false);
+        driver->tx_state = RS485_LL_TX_IDLE;
+        ++driver->tx_start_rejections;
+        driver->port.irq_restore(driver->port.context, irq_state);
         if (!driver->port.rx_enable(driver->port.context, true)) {
             ++driver->rx_recovery_failures;
             driver->started = false;
         }
-        driver->tx_state = RS485_LL_TX_IDLE;
-        ++driver->tx_start_rejections;
-        driver->port.irq_restore(driver->port.context, irq_state);
         return false;
     }
 
