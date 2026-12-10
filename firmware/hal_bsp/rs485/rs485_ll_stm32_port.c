@@ -99,7 +99,7 @@ static bool rs485_stm32_rx_enable(void *context, bool enabled)
         LL_USART_DisableDMAReq_RX(USART2);
         if (!rs485_stm32_disable_stream(DMA1_Stream5)) return false;
         USART2->CR1 &= ~USART_CR1_RE;
-        DMA1->HIFCR = RS485_DMA_RX_CLEAR_FLAGS;
+        /* Preserve pending HT/TC flags for the caller's post-disable RX check. */
         return true;
     }
 
