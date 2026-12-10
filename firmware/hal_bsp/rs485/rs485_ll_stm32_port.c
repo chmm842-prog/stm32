@@ -105,6 +105,13 @@ static bool rs485_stm32_rx_enable(void *context, bool enabled)
 
     if (!rs485_stm32_disable_stream(DMA1_Stream5)) return false;
     DMA1->HIFCR = RS485_DMA_RX_CLEAR_FLAGS;
+    {
+        /* Clear stale RXNE / error state before opening the receive window. */
+        volatile uint32_t status = USART2->SR;
+        volatile uint32_t data = USART2->DR;
+        (void)status;
+        (void)data;
+    }
     DMA1_Stream5->NDTR = 2U;
     DMA1_Stream5->CR |= DMA_SxCR_EN;
     LL_USART_EnableDMAReq_RX(USART2);
