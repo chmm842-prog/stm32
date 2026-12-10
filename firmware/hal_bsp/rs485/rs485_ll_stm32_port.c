@@ -28,6 +28,7 @@
      DMA_SxCR_MINC | DMA_SxCR_TCIE | DMA_SxCR_TEIE | DMA_SxCR_DMEIE)
 
 static uint8_t *s_rx_buffer;
+static size_t s_tx_length;
 
 static bool rs485_stm32_disable_stream(DMA_Stream_TypeDef *stream)
 {
@@ -52,6 +53,7 @@ static bool rs485_stm32_configure(void *context, uint8_t *rx_dma_buffer, size_t 
     }
 
     s_rx_buffer = rx_dma_buffer;
+    s_tx_length = 0U;
     DMA1->HIFCR = RS485_DMA_RX_CLEAR_FLAGS | RS485_DMA_TX_CLEAR_FLAGS;
 
     DMA1_Stream5->PAR = (uint32_t)(uintptr_t)&USART2->DR;
@@ -180,13 +182,16 @@ static bool rs485_stm32_start_tx_dma(void *context, const uint8_t *data, size_t 
     DMA1_Stream6->PAR = (uint32_t)(uintptr_t)&USART2->DR;
     DMA1_Stream6->M0AR = (uint32_t)(uintptr_t)data;
     DMA1_Stream6->NDTR = (uint32_t)length;
+    s_tx_length = length;
     LL_USART_ClearFlag_TC(USART2);
     LL_USART_EnableDMAReq_TX(USART2);
     DMA1_Stream6->CR |= DMA_SxCR_EN;
     return true;
 }
 
-static bool rs485_stm32_take_tx_dma_event(void *context, bool *transfer_error)
+static bool rs485_stm32_take_tx_dma_event(void *context,
+                                          bool *transfer_error,
+                                          bool *data_started)
 {
     const uint32_t status = DMA1->HISR;
     (void)context;
@@ -195,6 +200,7 @@ static bool rs485_stm32_take_tx_dma_event(void *context, bool *transfer_error)
         return false;
     }
     *transfer_error = (status & RS485_DMA_TX_ERROR_FLAGS) != 0U;
+    *data_started = (s_tx_length != 0U) && (DMA1_Stream6->NDTR < s_tx_length);
     DMA1->HIFCR = RS485_DMA_TX_CLEAR_FLAGS;
     return true;
 }
