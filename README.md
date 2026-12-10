@@ -4,10 +4,10 @@ STM32F407VET6 + FreeRTOS valve / flow closed-loop control prototype.
 
 ## Project status
 
-- Design baseline: `docs/00_system_design_spec.md` v1.0.3 (SkyStar Youth Edition board and PC0 / ADC1_IN10 HIL ADC pin confirmed).
+- Design baseline: `docs/00_system_design_spec.md` v1.0.5 (SkyStar Youth Edition board, PC0 / ADC1_IN10 HIL ADC pin and W1 RS485 byte-level DMA timing baseline confirmed).
 - Main branch: Modbus RTU parser, response builder and RAM register access merged.
-- W1 development branch: portable RTU frame queue, Task_Comm SP publication service and static CMSIS_V2 task scaffold are implemented; the branch CI also compiles the RTOS layer against API-shape mocks.
-- STM32CubeIDE project shell now exists under `firmware/` (`firmware.ioc`, `.project`, `.cproject`, linker script). The `.ioc` targets STM32F407VET6 / HSE 8MHz, USART2 DMA, TIM3 t3.5, FreeRTOS CMSIS_V2 and HIL ADC PC0 / ADC1_IN10. CubeMX-generated HAL / CMSIS / FreeRTOS sources and the real CubeIDE build remain pending; mock compilation is not a target build.
+- W1 development branch: portable RTU frame queue, Task_Comm SP publication service, static CMSIS_V2 task scaffold and STM32F4 RS485 LL driver source are implemented. The new driver uses DMA1 Stream5 two-byte circular RX (HT/TC per byte), TIM3 t1.5/t3.5 timing with a 125us boundary guard, DMA1 Stream6 TX, and USART TC before PD7 release. app_rs485_modbus_init() binds the driver to Task_Comm.
+- STM32CubeIDE project shell exists under `firmware/` (`firmware.ioc`, `.project`, `.cproject`, linker script). The `.ioc` enables DMA1 Stream5/6, USART2, TIM3 and priority-6 IRQs; the CubeMX-generated HAL / CMSIS / FreeRTOS sources and real ARM target build remain pending. Host mocks and API-shape syntax checks are not a target build.
 - Hardware measurements: pending; no unmeasured values are claimed as test results.
 
 ## Host tests
@@ -23,7 +23,7 @@ cmake --build build/host
 ctest --test-dir build/host --output-on-failure
 ```
 
-The current W1 branch adds RTU receive-queue and communication-service tests to the original Modbus tests, plus a compile-only CMSIS_V2 mock check. Latest branch CI: 60 Unity assertions across five CTest executables; the RTOS mock compile is separate from CTest.
+The W1 branch adds RTU receive-queue and communication-service tests, a CMSIS_V2 API-shape compile check, and 12 RS485 driver mock cases covering t1.5 / t3.5 boundaries, error recovery, TX ownership, and USART TC / DE sequencing. The final branch CI result and aggregate assertion count must be checked against the latest Actions run; the STM32 register adapter is not compiled against real CubeIDE headers in host CI.
 
 ## Firmware
 
