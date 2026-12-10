@@ -37,7 +37,7 @@ The DMA ISR service timestamp includes interrupt-entry latency. The 87 us correc
 
 - Strict GCC C99 build of the portable driver core: passed.
 - GCC -fanalyzer: passed with no diagnostics.
-- AddressSanitizer + UndefinedBehaviorSanitizer: 14 RS485 mock cases passed.
+- AddressSanitizer + UndefinedBehaviorSanitizer: 15 RS485 mock cases passed.
 - Local CMake / CTest for the isolated RS485 mock target: 1/1 CTest passed.
 - STM32 register adapter syntax check against API-shape mocks: passed. This is not a compile against the actual STM32CubeF4 headers.
 - GitHub Actions run 48572775057 for latest branch head 5f57de2: passed; CTest 12/12. RS485 code head 8633229 also passed run 48572693442.
