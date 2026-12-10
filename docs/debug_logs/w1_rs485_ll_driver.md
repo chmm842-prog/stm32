@@ -40,7 +40,7 @@ The single-shot interval avoids losing the t3.5 boundary when the DMA and TIM3 I
 - AddressSanitizer + UndefinedBehaviorSanitizer: 15 RS485 mock cases passed.
 - Local CMake / CTest for the isolated RS485 mock target: 1/1 CTest passed.
 - STM32 register adapter syntax check against API-shape mocks: passed. This is not a compile against the actual STM32CubeF4 headers.
-- GitHub Actions run 48576186972 for latest branch head 802f173: passed; CTest 12/12. RS485 / CubeMX config code head b8c815c also passed run 48576126014.
+- GitHub Actions run 48576552712 for latest branch head fa643e0: passed; CTest 12/12. RS485 / CubeMX config code head b8c815c also passed run 48576126014.
 
 ## Not yet verified
 
