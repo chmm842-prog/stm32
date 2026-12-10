@@ -18,8 +18,10 @@ endif()
 add_library(modbus_rtu
     firmware/protocol/modbus_rtu.c
     firmware/protocol/modbus_registers.c
+    firmware/protocol/modbus_rtu_rx.c
+    firmware/app/mb_comm_service.c
 )
-target_include_directories(modbus_rtu PUBLIC firmware/protocol)
+target_include_directories(modbus_rtu PUBLIC firmware/protocol firmware/app)
 target_link_libraries(modbus_rtu PRIVATE project_warnings)
 
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unity/src/unity.c")
@@ -42,3 +44,11 @@ add_test(NAME test_modbus_response COMMAND test_modbus_response)
 add_executable(test_modbus_registers tests/test_modbus_registers.c)
 target_link_libraries(test_modbus_registers PRIVATE modbus_rtu unity project_warnings)
 add_test(NAME test_modbus_registers COMMAND test_modbus_registers)
+
+add_executable(test_modbus_rtu_rx tests/test_modbus_rtu_rx.c)
+target_link_libraries(test_modbus_rtu_rx PRIVATE modbus_rtu unity project_warnings)
+add_test(NAME test_modbus_rtu_rx COMMAND test_modbus_rtu_rx)
+
+add_executable(test_mb_comm_service tests/test_mb_comm_service.c)
+target_link_libraries(test_mb_comm_service PRIVATE modbus_rtu unity project_warnings)
+add_test(NAME test_mb_comm_service COMMAND test_mb_comm_service)
