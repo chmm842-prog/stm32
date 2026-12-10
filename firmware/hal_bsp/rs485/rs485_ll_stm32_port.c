@@ -74,7 +74,7 @@ static bool rs485_stm32_configure(void *context, uint8_t *rx_dma_buffer, size_t 
 
     LL_TIM_DisableCounter(TIM3);
     LL_TIM_SetCounter(TIM3, 0U);
-    LL_TIM_SetAutoReload(TIM3, 1749U);
+    LL_TIM_SetAutoReload(TIM3, 1874U);
     TIM3->CR1 |= TIM_CR1_OPM;
     LL_TIM_ClearFlag_UPDATE(TIM3);
     LL_TIM_EnableIT_UPDATE(TIM3);
