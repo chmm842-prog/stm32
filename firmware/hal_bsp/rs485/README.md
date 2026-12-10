@@ -26,10 +26,11 @@ start.
   invalidates the entire candidate.
 - t3.5 = 1750 us: a gap at or above this threshold finishes the preceding
   candidate before the new byte is appended.
-- TIM3 first waits 1750 us, then a 125 us guard. The guard allows a byte whose
-  start bit is near the t3.5 boundary to finish DMA and be classified before
-  the no-data frame timeout publishes the candidate. It delays an otherwise
-  idle frame by at most 125 us beyond t3.5.
+- TIM3 runs one 1875 us one-shot interval (PSC=83, ARR=1874). The counter
+  remains running across the 1750 us t3.5 threshold, so the DMA ISR can
+  distinguish a 1749 us gap from a 1750 us gap even if the TIM3 update IRQ has
+  not run yet. If no new byte arrives, TIM3 publishes the candidate at 1875 us.
+  The additional 125 us is a boundary guard, not a change to the t3.5 threshold.
 
 The timer starts from the DMA ISR service point, not a hardware-captured DMA
 request edge. ISR-entry latency variation therefore contributes timing jitter.
