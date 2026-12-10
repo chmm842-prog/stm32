@@ -62,3 +62,9 @@ target_include_directories(rtos_app_syntax PRIVATE
     firmware/protocol
 )
 target_link_libraries(rtos_app_syntax PRIVATE project_warnings)
+
+# Exercise the real communication step with deterministic CMSIS calls.
+add_executable(test_rtos_comm tests/test_rtos_comm.c $<TARGET_OBJECTS:rtos_app_syntax>)
+target_include_directories(test_rtos_comm PRIVATE tests/mocks/rtos)
+target_link_libraries(test_rtos_comm PRIVATE modbus_rtu unity project_warnings)
+add_test(NAME test_rtos_comm COMMAND test_rtos_comm)

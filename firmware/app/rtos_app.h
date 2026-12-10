@@ -23,7 +23,9 @@ typedef enum {
  * Non-blocking RS485 transmit-start adapter.
  * If true is returned, the adapter must copy the ADU into driver-owned stable
  * storage before returning; the supplied pointer is owned by Task_Comm and may
- * be reused immediately. If false is returned, the adapter must not retain it.
+ * be reused immediately. False means no bytes started or queued and no
+ * pointer retained. The adapter must refuse a busy bus or active RX. Never
+ * report false after accepting a frame, since Task_Comm may retry it.
  * Task context only; never call from an ISR.
  */
 typedef bool (*app_rs485_tx_start_fn)(
@@ -33,6 +35,10 @@ typedef bool (*app_rs485_tx_start_fn)(
 
 /* Heartbeat counters are 32-bit, single-writer values read by Task_Monitor. */
 extern volatile uint32_t g_app_task_heartbeat[APP_TASK_COUNT];
+
+/* Task_Comm is the only writer. Debug counters wrap modulo 2^32. */
+extern volatile uint32_t g_app_tx_start_rejections;
+extern volatile uint32_t g_app_tx_dropped_responses;
 
 /* Task_Control is the sole writer; other tasks may read this 16-bit SP snapshot. */
 extern volatile uint16_t g_app_control_setpoint;
@@ -50,6 +56,14 @@ bool app_rtos_init(
     bool allow_sp_write,
     app_rs485_tx_start_fn tx_start,
     void *tx_context);
+
+/*
+ * Consume at most one complete frame. True means consumed, not transmitted.
+ * A refused response may be retried twice, a tick apart, within three kernel
+ * ticks. The request itself is executed once. Task_Comm only, non-reentrant,
+ * never from an ISR. False if not initialized, wrong task or no queued frame.
+ */
+bool app_rtos_comm_step(void);
 
 /*
  * Append newly copied DMA bytes from the USART2 IDLE ISR.

@@ -13,6 +13,9 @@
 
 #define APP_SP_QUEUE_DEPTH                 4U
 #define APP_COMM_EVENT_RX_FRAME            (1UL << 0U)
+#define APP_TX_MAX_ATTEMPTS                3U
+#define APP_TX_RETRY_TICKS                 1U
+#define APP_TX_DEADLINE_TICKS              3U
 #define APP_STORAGE_EVENT_REQUEST          (1UL << 0U)
 #define APP_TASK_CONTROL_STACK_WORDS       512U
 #define APP_TASK_COMM_STACK_WORDS          512U
@@ -25,6 +28,11 @@
 
 volatile uint32_t g_app_task_heartbeat[APP_TASK_COUNT];
 volatile uint16_t g_app_control_setpoint;
+volatile uint32_t g_app_tx_start_rejections;
+volatile uint32_t g_app_tx_dropped_responses;
+
+/* Single ISR writer. Any newly observed RX data invalidates a delayed reply. */
+static volatile uint32_t s_rx_activity;
 
 static StaticTask_t s_task_control_cb;
 static StaticTask_t s_task_comm_cb;
@@ -135,53 +143,63 @@ static void app_task_control(void *argument)
     }
 }
 
-static void app_task_comm(void *argument)
+/* Retry only a refused start. The adapter owns a copy after accepting it. */
+static void app_start_response(const uint8_t *adu, size_t length, uint32_t rx_activity)
+{
+    const uint32_t start = osKernelGetTickCount();
+
+    for (uint32_t attempt = 0U; attempt < APP_TX_MAX_ATTEMPTS; ++attempt) {
+        if (attempt != 0U) {
+            if ((s_rx_activity != rx_activity) ||
+                (osDelay(APP_TX_RETRY_TICKS) != osOK) ||
+                ((uint32_t)(osKernelGetTickCount() - start) >= APP_TX_DEADLINE_TICKS)) {
+                break;
+            }
+        }
+        if (s_rx_activity != rx_activity) break;
+        if (s_tx_start(s_tx_context, adu, length)) return;
+        ++g_app_tx_start_rejections;
+    }
+    ++g_app_tx_dropped_responses;
+}
+
+bool app_rtos_comm_step(void)
 {
     uint8_t request_adu[MB_RTU_RX_CAPACITY];
     uint8_t response_adu[MB_RTU_MAX_ADU_SIZE];
+    size_t request_length = 0U;
+    mb_rtu_rx_status_t rx_status;
+    mb_comm_result_t result;
+    uint32_t rx_activity;
+
+    if (!s_initialized || (osThreadGetId() != s_task_comm)) return false;
+
+    /* Serialize only the bounded copy and slot release with the priority-6 ISRs. */
+    taskENTER_CRITICAL();
+    rx_status = mb_rtu_rx_take(&s_rtu_receiver, request_adu, sizeof(request_adu), &request_length);
+    rx_activity = s_rx_activity;
+    taskEXIT_CRITICAL();
+    if (rx_status != MB_RTU_RX_OK) return false;
+
+    result = mb_comm_service_process(&s_comm_service, request_adu, request_length,
+                                     response_adu, sizeof(response_adu));
+    if (result.response_length > 0U) {
+        app_start_response(response_adu, result.response_length, rx_activity);
+    }
+    return true;
+}
+
+static void app_task_comm(void *argument)
+{
     const uint32_t wait_ticks = app_ms_to_ticks(APP_COMM_WAIT_TIMEOUT_MS);
 
     (void)argument;
     for (;;) {
-        size_t request_length = 0U;
-
         (void)osThreadFlagsWait(APP_COMM_EVENT_RX_FRAME, osFlagsWaitAny, wait_ticks);
         __DMB();
-
-        for (;;) {
-            mb_rtu_rx_status_t rx_status;
-            mb_comm_result_t result;
-
-            /*
-             * The producer runs in priority-6 USART2/TIM3 ISRs. Protect the
-             * bounded copy-and-release operation so an ISR cannot observe
-             * partially updated SPSC queue metadata. No RTOS API is called
-             * inside this short critical section.
-             */
-            taskENTER_CRITICAL();
-            rx_status = mb_rtu_rx_take(
-                &s_rtu_receiver,
-                request_adu,
-                sizeof(request_adu),
-                &request_length);
-            taskEXIT_CRITICAL();
-
-            if (rx_status != MB_RTU_RX_OK) {
-                break;
-            }
-
-            result = mb_comm_service_process(
-                &s_comm_service,
-                request_adu,
-                request_length,
-                response_adu,
-                sizeof(response_adu));
-
-            if (result.response_length > 0U) {
-                (void)s_tx_start(s_tx_context, response_adu, result.response_length);
-            }
+        while (app_rtos_comm_step()) {
+            /* Flags can coalesce. Drain all complete frames in order. */
         }
-
         g_app_task_heartbeat[APP_TASK_COMM]++;
     }
 }
@@ -259,6 +277,7 @@ bool app_rtos_init(
 mb_rtu_rx_status_t app_rtos_rx_append_from_isr(const uint8_t *data, size_t length)
 {
     if (!s_initialized) return MB_RTU_RX_BAD_ARGUMENT;
+    if ((data != NULL) && (length != 0U)) ++s_rx_activity;
     return mb_rtu_rx_append(&s_rtu_receiver, data, length);
 }
 
