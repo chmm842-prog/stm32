@@ -40,7 +40,7 @@ The DMA ISR service timestamp includes interrupt-entry latency. The 87 us correc
 - AddressSanitizer + UndefinedBehaviorSanitizer: 13 RS485 mock cases passed.
 - Local CMake / CTest for the isolated RS485 mock target: 1/1 CTest passed.
 - STM32 register adapter syntax check against API-shape mocks: passed. This is not a compile against the actual STM32CubeF4 headers.
-- GitHub Actions for the final branch head: check the linked workflow result before treating repository CI as accepted.
+- GitHub Actions run 48571243057 for code head 77030e0: passed; CTest 12/12.
 
 ## Not yet verified
 
