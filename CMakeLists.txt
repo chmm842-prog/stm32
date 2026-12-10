@@ -52,3 +52,13 @@ add_test(NAME test_modbus_rtu_rx COMMAND test_modbus_rtu_rx)
 add_executable(test_mb_comm_service tests/test_mb_comm_service.c)
 target_link_libraries(test_mb_comm_service PRIVATE modbus_rtu unity project_warnings)
 add_test(NAME test_mb_comm_service COMMAND test_mb_comm_service)
+
+# Compile-only check of the CMSIS_V2 application layer against API-shape mocks.
+# This is not a substitute for building with the real CubeIDE/FreeRTOS package.
+add_library(rtos_app_syntax OBJECT firmware/app/rtos_app.c)
+target_include_directories(rtos_app_syntax PRIVATE
+    tests/mocks/rtos
+    firmware/app
+    firmware/protocol
+)
+target_link_libraries(rtos_app_syntax PRIVATE project_warnings)

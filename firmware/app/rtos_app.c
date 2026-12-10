@@ -93,6 +93,7 @@ static mb_comm_service_t s_comm_service;
 static app_rs485_tx_start_fn s_tx_start;
 static void *s_tx_context;
 static bool s_initialized;
+static bool s_init_attempted;
 
 static uint32_t app_ms_to_ticks(uint32_t milliseconds)
 {
@@ -199,9 +200,15 @@ bool app_rtos_init(
     app_rs485_tx_start_fn tx_start,
     void *tx_context)
 {
-    if (s_initialized || (osKernelGetState() != osKernelReady) || (tx_start == NULL)) {
+    if (s_init_attempted ||
+        (osKernelGetState() != osKernelReady) ||
+        (tx_start == NULL) ||
+        (slave_address == MB_RTU_BROADCAST_ADDRESS) ||
+        (slave_address > 247U) ||
+        (initial_setpoint > MB_SP_MAX)) {
         return false;
     }
+    s_init_attempted = true;
 
     s_sp_queue = osMessageQueueNew(APP_SP_QUEUE_DEPTH, sizeof(uint16_t), &s_sp_queue_attr);
     if (s_sp_queue == NULL) return false;
