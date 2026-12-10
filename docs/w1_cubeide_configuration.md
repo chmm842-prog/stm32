@@ -40,7 +40,7 @@ if the marking or oscillator circuit differs, stop and recalculate.
 | USART2 RX DMA | DMA1 Stream 5, Channel 4, circular mode, NDTR=2; HT/TC alternate once per byte, priority 6 | Pending CubeIDE generation |
 | USART2 TX DMA | DMA1 Stream 6, Channel 4, normal mode | Pending CubeIDE generation |
 | RS485 direction | PD7 GPIO output for DE/RE | Pending module polarity / board check |
-| RTU gap timer | TIM3 one-pulse; 1MHz counter, 1750µs t3.5 + 125µs boundary guard; byte-completion interval minus 87µs character time is checked against t1.5/t3.5 | Requires confirmed APB1 timer clock and measured DMA ISR latency |
+| RTU gap timer | TIM3 one-pulse; 1MHz counter, single 1875µs timeout (ARR=1874); DMA ISR reads through the 1750µs t3.5 edge and subtracts 87µs character time | Requires confirmed APB1 timer clock and measured DMA ISR latency |
 | USART2 / DMA1 Stream5 / Stream6 / TIM3 IRQ | Priority 6 | Must be FreeRTOS syscall-safe; Stream5 receives one interrupt per byte |
 | FreeRTOS | CMSIS_V2 interface | Pending CubeIDE middleware generation |
 | HIL ADC | PC0 / ADC1_IN10; ADC1, TIM2_TRGO 1kHz rising edge, DMA2 Stream0 circular; PA0 reserved for board key | User-approved; included in firmware.ioc; physical signal continuity pending |
@@ -50,7 +50,7 @@ if the marking or oscillator circuit differs, stop and recalculate.
 
 - Serial format: **115200 bit/s, 8 data bits, no parity, 1 stop bit (8N1)**; slave address 1. This is an intentional compatibility profile. Do not describe it as strict no-parity 11-bit Modbus framing; 8N2 is the no-parity 11-bit alternative and 8E1 is the even-parity alternative.
 - Modbus Poll / QModMaster initial settings: 115200 8N1, slave ID 1, response timeout **200ms**, and at least **2ms** silent interval between requests.
-- W1 timing: fixed t1.5 = 750µs and t3.5 = 1750µs. DMA1 Stream5 uses a two-byte circular buffer; HT/TC alternate once per byte. The priority-6 DMA ISR timestamps byte completion with TIM3 at 1MHz and subtracts 87µs (10 bits at 115200 8N1) to estimate inter-character silence. TIM3 adds a 125µs guard after the 1750µs threshold before publishing a no-data frame. ISR latency jitter and CPU load require target measurement.
+- W1 timing: fixed t1.5 = 750µs and t3.5 = 1750µs. DMA1 Stream5 uses a two-byte circular buffer; HT/TC alternate once per byte. The priority-6 DMA ISR timestamps byte completion with TIM3 at 1MHz and subtracts 87µs (10 bits at 115200 8N1) to estimate inter-character silence. TIM3 runs one continuous one-shot interval of 1875µs (ARR=1874): the DMA ISR can distinguish 1749µs from 1750µs while the counter is still running; if no new byte arrives, TIM3 publishes the candidate at t3.5 + 125µs. The 125µs is a boundary guard, not a changed t3.5 threshold. ISR latency jitter and CPU load require target measurement.
 - Slave response rules: no response for CRC errors, other slave addresses or broadcasts; send exception responses for valid addressed requests with invalid function / address / value; send one response for each valid unicast request.
 - A TX start refusal may be retried at most three times, one FreeRTOS tick apart, within three ticks. Once the adapter accepts and copies a response, do not retry it. DMA transfer-complete must be followed by USART TC before PD7 is driven low.
 - If a master read times out, retry once. If an SP write times out, read SP back with FC03 before deciding whether to resend. The 200ms timeout is an initial bench setting and must be reviewed against captured response latency.
@@ -112,11 +112,13 @@ successive DMA service events to estimate inter-character silence. A gap
 >750 µs and <1750 µs invalidates the whole candidate until t3.5; at >=1750 µs
 finish the preceding candidate before appending the new byte. If both DMA
 flags are pending together, byte timing is lost: discard the candidate and
-restart the receiver DMA. TIM3 waits 1750 µs, then a 125 µs guard, before
-publishing a candidate; this permits a byte completing near the t3.5 edge to
-be classified first. The guard delays an otherwise idle frame by at most
-125 µs. ISR-entry latency affects the measured gap, so record worst-case
-latency and CPU load on the target board. All RX producer calls are serialized
+restart the receiver DMA. TIM3 runs a single 1875 µs one-shot interval (PSC=83, ARR=1874). Its
+counter remains running across the 1750 µs t3.5 threshold, allowing the DMA ISR
+to classify a byte completion at 1749 µs versus 1750 µs even if the TIM3 update
+IRQ has not run yet. If no byte arrives, the TIM3 update at 1875 µs publishes
+the candidate. The extra 125 µs is a boundary guard, not a change to t3.5.
+ISR-entry latency affects the measured gap, so record worst-case latency and
+CPU load on the target board. All RX producer calls are serialized
 by the NVIC priority-6 ISR ordering; no FreeRTOS API is called from DMA RX
 or TIM3 before the t3.5 callback notifies Task_Comm.
 
@@ -151,7 +153,7 @@ Neither the retry cutoff nor host mocks establish an end-to-end response deadlin
 ## 7. CubeIDE project generation and integration order
 
 1. Open `firmware/firmware.ioc` in STM32CubeIDE 1.19.0 (CubeMX 6.15.0) and generate code with Toolchain / IDE = STM32CubeIDE and STM32Cube FW_F4 V1.28.3.
-2. Inspect the generated diff. Confirm ADC1 channel 10 is bound to PC0 and DMA2 Stream0 Channel 0, TIM3 uses one-pulse mode, and USART2 uses LL with 8N1. Verify SWD still uses PA13/PA14. Confirm HSE 8MHz, SYSCLK 168MHz, APB1 42MHz, APB2 84MHz, TIM7 HAL timebase, PC0 / ADC1_IN10, ADC1 DMA2 Stream0, TIM2 TRGO 1kHz, USART2 PA2/PA3 + DMA1 Stream5/6, TIM3 prescaler 83 / period 1749, and PD7 reset-low.
+2. Inspect the generated diff. Confirm ADC1 channel 10 is bound to PC0 and DMA2 Stream0 Channel 0, TIM3 uses one-pulse mode, and USART2 uses LL with 8N1. Verify SWD still uses PA13/PA14. Confirm HSE 8MHz, SYSCLK 168MHz, APB1 42MHz, APB2 84MHz, TIM7 HAL timebase, PC0 / ADC1_IN10, ADC1 DMA2 Stream0, TIM2 TRGO 1kHz, USART2 PA2/PA3 + DMA1 Stream5/6, TIM3 prescaler 83 / period 1874, and PD7 reset-low.
 3. Confirm `FreeRTOSConfig.h` has static allocation enabled, stack overflow checking level 2, malloc-failure hook, and `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY = 5`.
 4. Build the generated CubeIDE project and record the actual GNU Make / ARM GCC command from the Console. CubeMX generation and target build have not been executed in the remote authoring environment.
 5. Download / debug with ST-Link; read DEV_ID 0x413, verify the actual clock and BOR Level 3.
