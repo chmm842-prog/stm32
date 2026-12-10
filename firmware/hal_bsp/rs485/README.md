@@ -105,8 +105,9 @@ means the adapter owns the response and Task_Comm must not retry it.
 
 DMA transfer-complete only means the final byte reached USART DR. The driver
 then enables USART TC interrupt. Only the USART TC handler (last stop bit sent)
-deasserts PD7 and re-enables RX. A DMA error also waits for USART TC before
-releasing the bus.
+deasserts PD7 and re-enables RX. A DMA error after at least one byte entered USART DR still waits for USART TC
+before releasing the bus. If DMA fails before writing any byte, the driver can
+release DE immediately because no stop bit is still on the wire.
 
 ## Hardware checks still required
 
