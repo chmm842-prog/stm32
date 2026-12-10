@@ -86,12 +86,29 @@ The W1 branch now contains `firmware/app/rtos_app.c/.h`:
 - Task_Comm wraps the bounded frame copy/slot-release operation in a short `taskENTER_CRITICAL()` section so priority-6 producer ISRs cannot interleave with SPSC queue metadata updates; protocol parsing and TX startup remain outside the critical section.
 - Task heartbeats are present; watchdog supervision is not implemented in W1.
 - Initial stack allocations: Control 512, Comm 512, Storage 384, Monitor 256 StackType_t words. These are provisional until target high-water marks are measured.
-- The host CI compiles this layer against API-shape mocks only. This does not verify the actual CubeIDE/CMSIS/FreeRTOS package ABI.
+- Host CI runs the Task_Comm frame-processing step using deterministic CMSIS mocks. It does not verify target scheduling, interrupt masking, or the CubeIDE/CMSIS/FreeRTOS ABI.
+
+### TX adapter contract and pending board checks
+
+Task_Comm processes each queued request once. An adapter returning true must
+already own a stable copy of the response. False guarantees that nothing was
+queued or sent. Only in that case can the same bytes be retried. The adapter
+must check for an occupied bus or active reception before asserting DE, even
+when the receive ISR has not yet observed the incoming bytes.
+
+The provisional limit is three start attempts in total, one kernel tick apart.
+Cancel on a failed delay, new RX data observed after dequeue, or elapsed time
+of three ticks or more before a retry. These are kernel ticks, independent of
+the TIM3 frame timer. Validate the budget against measured bus timing and
+master timeout. Count each refused start in `g_app_tx_start_rejections` and
+each abandoned response in `g_app_tx_dropped_responses`. A successful handoff
+does not prove physical transmission. A lost acknowledgement does not undo
+an accepted SP. Read SP with FC03 after a timeout before issuing another write.
 
 ## 7. CubeIDE project generation and integration order
 
 1. Open `firmware/firmware.ioc` in STM32CubeIDE 1.19.0 (CubeMX 6.15.0) and generate code with Toolchain / IDE = STM32CubeIDE and STM32Cube FW_F4 V1.28.3.
-2. Inspect the generated diff. Confirm HSE 8MHz, SYSCLK 168MHz, APB1 42MHz, APB2 84MHz, TIM7 HAL timebase, PC0 / ADC1_IN10, ADC1 DMA2 Stream0, TIM2 TRGO 1kHz, USART2 PA2/PA3 + DMA1 Stream5/6, TIM3 prescaler 83 / period 1749, and PD7 reset-low.
+2. Inspect the generated diff. Confirm ADC1 channel 10 is bound to PC0 and DMA2 Stream0 Channel 0, TIM3 uses one-pulse mode, and USART2 uses LL with 8N1. Verify SWD still uses PA13/PA14. Confirm HSE 8MHz, SYSCLK 168MHz, APB1 42MHz, APB2 84MHz, TIM7 HAL timebase, PC0 / ADC1_IN10, ADC1 DMA2 Stream0, TIM2 TRGO 1kHz, USART2 PA2/PA3 + DMA1 Stream5/6, TIM3 prescaler 83 / period 1749, and PD7 reset-low.
 3. Confirm `FreeRTOSConfig.h` has static allocation enabled, stack overflow checking level 2, malloc-failure hook, and `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY = 5`.
 4. Build the generated CubeIDE project and record the actual GNU Make / ARM GCC command from the Console. CubeMX generation and target build have not been executed in the remote authoring environment.
 5. Download / debug with ST-Link; read DEV_ID 0x413, verify the actual clock and BOR Level 3.
