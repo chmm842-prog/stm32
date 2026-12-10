@@ -28,6 +28,7 @@
 
 volatile uint32_t g_app_task_heartbeat[APP_TASK_COUNT];
 volatile uint16_t g_app_control_setpoint;
+volatile app_boot_fault_t g_app_boot_fault;
 volatile uint32_t g_app_tx_start_rejections;
 volatile uint32_t g_app_tx_dropped_responses;
 
@@ -228,6 +229,18 @@ static void app_task_monitor(void *argument)
     }
 }
 
+/* No task has run: startup is single-threaded and outputs must still be safe.
+ * Partial static objects remain owned by the kernel until reset; do not try
+ * to delete/reuse static TCBs before this FreeRTOS port starts scheduling.
+ */
+static void app_boot_fail_stop(app_boot_fault_t cause)
+{
+    g_app_boot_fault = cause;
+    __disable_irq();
+    Error_Handler();
+    for (;;) { /* Even a returning board hook must not start the scheduler. */ }
+}
+
 bool app_rtos_init(
     uint8_t slave_address,
     uint16_t initial_setpoint,
@@ -246,7 +259,7 @@ bool app_rtos_init(
     s_init_attempted = true;
 
     s_sp_queue = osMessageQueueNew(APP_SP_QUEUE_DEPTH, sizeof(uint16_t), &s_sp_queue_attr);
-    if (s_sp_queue == NULL) return false;
+    if (s_sp_queue == NULL) app_boot_fail_stop(APP_BOOT_SP_QUEUE);
 
     mb_rtu_rx_init(&s_rtu_receiver);
     if (!mb_comm_service_init(
@@ -256,19 +269,23 @@ bool app_rtos_init(
             allow_sp_write,
             app_publish_sp_to_control,
             s_sp_queue)) {
-        return false;
+        app_boot_fail_stop(APP_BOOT_COMM_SERVICE);
+    }
+
+    if (osThreadNew(app_task_control, NULL, &s_task_control_attr) == NULL) {
+        app_boot_fail_stop(APP_BOOT_TASK_CONTROL);
+    }
+    s_task_comm = osThreadNew(app_task_comm, NULL, &s_task_comm_attr);
+    if (s_task_comm == NULL) app_boot_fail_stop(APP_BOOT_TASK_COMM);
+    s_task_storage = osThreadNew(app_task_storage, NULL, &s_task_storage_attr);
+    if (s_task_storage == NULL) app_boot_fail_stop(APP_BOOT_TASK_STORAGE);
+    if (osThreadNew(app_task_monitor, NULL, &s_task_monitor_attr) == NULL) {
+        app_boot_fail_stop(APP_BOOT_TASK_MONITOR);
     }
 
     g_app_control_setpoint = initial_setpoint;
     s_tx_start = tx_start;
     s_tx_context = tx_context;
-
-    if (osThreadNew(app_task_control, NULL, &s_task_control_attr) == NULL) return false;
-    s_task_comm = osThreadNew(app_task_comm, NULL, &s_task_comm_attr);
-    if (s_task_comm == NULL) return false;
-    s_task_storage = osThreadNew(app_task_storage, NULL, &s_task_storage_attr);
-    if (s_task_storage == NULL) return false;
-    if (osThreadNew(app_task_monitor, NULL, &s_task_monitor_attr) == NULL) return false;
 
     s_initialized = true;
     return true;
@@ -279,6 +296,12 @@ mb_rtu_rx_status_t app_rtos_rx_append_from_isr(const uint8_t *data, size_t lengt
     if (!s_initialized) return MB_RTU_RX_BAD_ARGUMENT;
     if ((data != NULL) && (length != 0U)) ++s_rx_activity;
     return mb_rtu_rx_append(&s_rtu_receiver, data, length);
+}
+
+mb_rtu_rx_status_t app_rtos_rx_interchar_gap_from_isr(uint32_t silence_us)
+{
+    if (!s_initialized) return MB_RTU_RX_BAD_ARGUMENT;
+    return mb_rtu_rx_note_interchar_gap(&s_rtu_receiver, silence_us);
 }
 
 mb_rtu_rx_status_t app_rtos_rx_gap_timeout_from_isr(void)

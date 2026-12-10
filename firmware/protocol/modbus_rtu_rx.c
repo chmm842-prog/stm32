@@ -27,6 +27,7 @@ mb_rtu_rx_status_t mb_rtu_rx_append(
     if (receiver == NULL) return MB_RTU_RX_BAD_ARGUMENT;
     if (length == 0U) return MB_RTU_RX_OK;
     if (data == NULL) return MB_RTU_RX_BAD_ARGUMENT;
+    if (receiver->interchar_timeout) return MB_RTU_RX_INTERCHAR_TIMEOUT;
     if (receiver->drop_until_gap) return MB_RTU_RX_BUSY;
     if (receiver->full) {
         receiver->drop_until_gap = true;
@@ -53,12 +54,29 @@ mb_rtu_rx_status_t mb_rtu_rx_append(
     return MB_RTU_RX_OK;
 }
 
+mb_rtu_rx_status_t mb_rtu_rx_note_interchar_gap(mb_rtu_rx_t *receiver, uint32_t silence_us)
+{
+    if (receiver == NULL) return MB_RTU_RX_BAD_ARGUMENT;
+    if ((silence_us > MB_RTU_RX_W1_T1_5_US) && (silence_us < MB_RTU_RX_W1_T3_5_US)) {
+        /* When full, write_index aliases the oldest completed frame. */
+        if (!receiver->full) receiver->length[receiver->write_index] = 0U;
+        receiver->interchar_timeout = true;
+    }
+    return receiver->interchar_timeout ? MB_RTU_RX_INTERCHAR_TIMEOUT : MB_RTU_RX_OK;
+}
+
 mb_rtu_rx_status_t mb_rtu_rx_on_gap_timeout(mb_rtu_rx_t *receiver)
 {
     uint8_t next_write_index;
 
     if (receiver == NULL) return MB_RTU_RX_BAD_ARGUMENT;
 
+    if (receiver->interchar_timeout) {
+        receiver->interchar_timeout = false;
+        receiver->drop_until_gap = false;
+        receiver->overflowed = false;
+        return MB_RTU_RX_INTERCHAR_TIMEOUT;
+    }
     if (receiver->drop_until_gap) {
         receiver->drop_until_gap = false;
         return MB_RTU_RX_BUSY;

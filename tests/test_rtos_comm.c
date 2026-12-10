@@ -2,6 +2,8 @@
 #include "rtos_app.h"
 #include "cmsis_os2.h"
 
+#include <setjmp.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define TEST_STATION 0x01U
@@ -24,6 +26,17 @@ static struct {
     uint8_t frames[4][TEST_ADU_SIZE];
     size_t lengths[4];
 } mock;
+/* Object index: queue=1, Control=2, Comm=3, Storage=4, Monitor=5. */
+static unsigned fail_at;
+static unsigned creation_count;
+static unsigned irq_mask_calls;
+static jmp_buf boot_fault_exit;
+void mock_disable_irq(void) { ++irq_mask_calls; }
+void Error_Handler(void)
+{
+    if (fail_at == 0U) abort(); /* unexpected fault in a normal boot */
+    longjmp(boot_fault_exit, 1);
+}
 static osThreadId_t comm_id;
 static uint32_t rejections_before;
 static uint32_t drops_before;
@@ -70,6 +83,7 @@ osStatus_t osDelay(uint32_t ticks)
 osMessageQueueId_t osMessageQueueNew(uint32_t count, uint32_t size,
                                      const osMessageQueueAttr_t *attr)
 {
+    if (++creation_count == fail_at) return NULL;
     return ((count > 0U) && (size == sizeof(uint16_t))) ? attr->cb_mem : NULL;
 }
 
@@ -98,6 +112,7 @@ osThreadId_t osThreadNew(void (*fn)(void *), void *arg, const osThreadAttr_t *at
 {
     (void)fn;
     (void)arg;
+    if (++creation_count == fail_at) return NULL;
     if (attr->priority == osPriorityAboveNormal) comm_id = attr->cb_mem;
     return attr->cb_mem;
 }
@@ -242,9 +257,56 @@ static void test_only_comm_task_can_consume_and_success_needs_no_delay(void)
     TEST_ASSERT_EQUAL_UINT(0U, mock.delays);
 }
 
-int main(void)
+static void test_interchar_timeout_drops_candidate_before_task_comm(void)
+{
+    static const uint8_t partial[] = {TEST_STATION, TEST_FC_READ};
+
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, app_rtos_rx_append_from_isr(partial, sizeof(partial)));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_INTERCHAR_TIMEOUT, app_rtos_rx_interchar_gap_from_isr(751U));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_INTERCHAR_TIMEOUT,
+                      app_rtos_rx_append_from_isr(partial, sizeof(partial)));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_INTERCHAR_TIMEOUT, app_rtos_rx_gap_timeout_from_isr());
+    TEST_ASSERT_FALSE(app_rtos_comm_step());
+    TEST_ASSERT_EQUAL_UINT(0U, mock.calls);
+
+    queue_request(TEST_STATION, TEST_FC_READ, 1U);
+    TEST_ASSERT_TRUE(app_rtos_comm_step());
+    TEST_ASSERT_EQUAL_UINT(1U, mock.calls);
+}
+
+static void test_creation_failure_cannot_fall_through_to_scheduler(void)
+{
+    static const app_boot_fault_t expected[] = {
+        APP_BOOT_SP_QUEUE, APP_BOOT_TASK_CONTROL, APP_BOOT_TASK_COMM,
+        APP_BOOT_TASK_STORAGE, APP_BOOT_TASK_MONITOR
+    };
+    const uint8_t one_byte = 1U;
+    TEST_ASSERT_EQUAL_UINT(APP_BOOT_OK, g_app_boot_fault);
+    if (setjmp(boot_fault_exit) == 0) {
+        (void)app_rtos_init(TEST_STATION, 3000U, true, try_tx, NULL);
+        TEST_FAIL_MESSAGE("Partial init returned to the boot caller");
+    }
+    TEST_ASSERT_EQUAL_UINT(expected[fail_at - 1U], g_app_boot_fault);
+    TEST_ASSERT_EQUAL_UINT(1U, irq_mask_calls);
+    TEST_ASSERT_EQUAL_UINT(fail_at, creation_count);
+    TEST_ASSERT_EQUAL_UINT16(0U, g_app_control_setpoint); /* not published */
+    TEST_ASSERT_FALSE(app_rtos_notify_storage());
+    TEST_ASSERT_EQUAL(MB_RTU_RX_BAD_ARGUMENT,
+                      app_rtos_rx_append_from_isr(&one_byte, 1U));
+    TEST_ASSERT_FALSE(app_rtos_init(TEST_STATION, 3000U, true, try_tx, NULL));
+    TEST_ASSERT_EQUAL_UINT(fail_at, creation_count); /* no static slot reused */
+}
+
+int main(int argc, char **argv)
 {
     UNITY_BEGIN();
+    if (argc != 1) {
+        if ((argc != 2) || (strlen(argv[1]) != 1U) ||
+            (argv[1][0] < '1') || (argv[1][0] > '5')) return 2;
+        fail_at = (unsigned)(argv[1][0] - '0');
+        RUN_TEST(test_creation_failure_cannot_fall_through_to_scheduler);
+        return UNITY_END();
+    }
     if (!app_rtos_init(TEST_STATION, 3000U, true, try_tx, NULL)) return 1;
     RUN_TEST(test_busy_then_ready_reuses_identical_reply_and_publishes_once);
     RUN_TEST(test_permanent_refusal_is_bounded_and_readback_retains_accepted_sp);
@@ -255,5 +317,6 @@ int main(void)
     RUN_TEST(test_delay_error_does_not_spin);
     RUN_TEST(test_broadcast_never_starts_tx_or_retries);
     RUN_TEST(test_only_comm_task_can_consume_and_success_needs_no_delay);
+    RUN_TEST(test_interchar_timeout_drops_candidate_before_task_comm);
     return UNITY_END();
 }

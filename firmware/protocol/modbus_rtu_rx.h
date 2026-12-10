@@ -9,6 +9,9 @@ extern "C" {
 
 #define MB_RTU_RX_CAPACITY   MB_RTU_MAX_ADU_SIZE
 #define MB_RTU_RX_SLOT_COUNT 3U
+/* Fixed timing for the W1 115200 bit/s profile, not the low-baud rule. */
+#define MB_RTU_RX_W1_T1_5_US 750U
+#define MB_RTU_RX_W1_T3_5_US 1750U
 
 typedef enum {
     MB_RTU_RX_OK = 0,
@@ -17,7 +20,8 @@ typedef enum {
     MB_RTU_RX_OVERFLOW,
     MB_RTU_RX_BUSY,
     MB_RTU_RX_BAD_ARGUMENT,
-    MB_RTU_RX_NO_CAPACITY
+    MB_RTU_RX_NO_CAPACITY,
+    MB_RTU_RX_INTERCHAR_TIMEOUT
 } mb_rtu_rx_status_t;
 
 typedef struct {
@@ -28,6 +32,7 @@ typedef struct {
     volatile bool full;
     bool overflowed;
     bool drop_until_gap;
+    bool interchar_timeout;
 } mb_rtu_rx_t;
 
 /*
@@ -53,10 +58,21 @@ mb_rtu_rx_status_t mb_rtu_rx_append(
     size_t length);
 
 /*
+ * Call when a new character starts, before appending it, with the measured
+ * silence since the preceding character ended. A silence >t1.5 and <t3.5
+ * invalidates the entire candidate until the next t3.5, even if DMA has not
+ * yet delivered the preceding bytes. Idle reaching t1.5 without another
+ * character is not a violation. At >=t3.5 the driver must first finish the
+ * preceding candidate with on_gap_timeout(); this function does not do so.
+ * All RX producer calls must be serialized.
+ */
+mb_rtu_rx_status_t mb_rtu_rx_note_interchar_gap(mb_rtu_rx_t *receiver, uint32_t silence_us);
+
+/*
  * Mark the end of a frame after the TIM3 one-shot t3.5 interval expires.
  * Call from the TIM3 interrupt at priority 6. The caller must issue the
  * required data-memory barrier before notifying Task_Comm from ISR.
- * Returns FRAME_READY, NO_FRAME, OVERFLOW, BUSY, or BAD_ARGUMENT.
+ * Returns FRAME_READY, NO_FRAME, OVERFLOW, BUSY, INTERCHAR_TIMEOUT or BAD_ARGUMENT.
  * ISR-callable; serialized with mb_rtu_rx_append().
  */
 mb_rtu_rx_status_t mb_rtu_rx_on_gap_timeout(mb_rtu_rx_t *receiver);

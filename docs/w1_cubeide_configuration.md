@@ -82,11 +82,31 @@ The W1 branch now contains `firmware/app/rtos_app.c/.h`:
 - Four CMSIS_V2 tasks with static TCBs and stacks.
 - A static SP message queue (initial depth 4; pending review).
 - Task_Comm owns the Modbus service and publishes accepted SP updates to Task_Control.
-- USART2 IDLE and TIM3 t3.5 ISR entry points feed the portable RTU receiver and notify Task_Comm.
+- RX append, inter-character timing and TIM3 t3.5 ISR entry points feed the portable RTU receiver. Only a candidate completed at t3.5 notifies Task_Comm.
 - Task_Comm wraps the bounded frame copy/slot-release operation in a short `taskENTER_CRITICAL()` section so priority-6 producer ISRs cannot interleave with SPSC queue metadata updates; protocol parsing and TX startup remain outside the critical section.
 - Task heartbeats are present; watchdog supervision is not implemented in W1.
 - Initial stack allocations: Control 512, Comm 512, Storage 384, Monitor 256 StackType_t words. These are provisional until target high-water marks are measured.
 - Host CI runs the Task_Comm frame-processing step using deterministic CMSIS mocks. It does not verify target scheduling, interrupt masking, or the CubeIDE/CMSIS/FreeRTOS ABI.
+
+### RX timing contract and pending LL integration
+
+For the W1 115200 bit/s profile, use t1.5 = 750 µs and t3.5 = 1750 µs
+([Modbus serial-line guide, §2.5.1.1](https://www.modbus.org/file/secure/modbusoverseriallegacy.pdf#page=13)).
+Measure silence from the end of the last character to the start of the
+next, not between DMA callbacks. The LL adapter must detect resumption
+even within a DMA chunk; IDLE is a DMA service event, not a frame boundary.
+While idle, crossing 750 µs alone is not grounds to discard a candidate.
+When RX resumes after >750 µs but <1750 µs, report the interval with
+`app_rtos_rx_interchar_gap_from_isr()` before appending resumed bytes.
+The collector drops the entire candidate until a fresh 1750 µs gap,
+without flushing already queued frames. At >=1750 µs finish the preceding
+candidate before appending the new one. Serialize producer calls; prevent
+an old timer event from closing the newly started candidate.
+
+Host tests exercise the decision and discard/recovery. Real TIM3/DMA/USART
+ordering and the silence measurement still need the LL implementation and
+a board capture. Check continuous RX, idle through t1.5 with no more bytes,
+resumption between t1.5 and t3.5, and a valid following frame after t3.5.
 
 ### TX adapter contract and pending board checks
 
@@ -105,6 +125,15 @@ each abandoned response in `g_app_tx_dropped_responses`. A successful handoff
 does not prove physical transmission. A lost acknowledgement does not undo
 an accepted SP. Read SP with FC03 after a timeout before issuing another write.
 
+These are bring-up defaults, not accepted operating limits: SP queue depth 4,
+at most 3 attempts, 1 tick between retries, and no retry at an elapsed 3 ticks
+or more. Record the real FreeRTOS tick frequency and the master's response
+timeout. With TX/RX/DE captures, measure request-end to first response byte,
+response completion, and DE release after USART TC. Include short and long
+responses, back-to-back requests, forced TX busy and SP queue saturation.
+Record retries, abandoned responses and SP readback before tuning values.
+Neither the retry cutoff nor host mocks establish an end-to-end response deadline.
+
 ## 7. CubeIDE project generation and integration order
 
 1. Open `firmware/firmware.ioc` in STM32CubeIDE 1.19.0 (CubeMX 6.15.0) and generate code with Toolchain / IDE = STM32CubeIDE and STM32Cube FW_F4 V1.28.3.
@@ -113,7 +142,7 @@ an accepted SP. Read SP with FC03 after a timeout before issuing another write.
 4. Build the generated CubeIDE project and record the actual GNU Make / ARM GCC command from the Console. CubeMX generation and target build have not been executed in the remote authoring environment.
 5. Download / debug with ST-Link; read DEV_ID 0x413, verify the actual clock and BOR Level 3.
 6. Complete the USART2 LL driver: circular RX DMA + IDLE, TIM3 t3.5, RS485 DE / TX DMA / USART TC direction control.
-7. Connect the portable RTU receiver and SP service to Task_Comm / Task_Control; replace the CubeMX placeholder task with the approved static application task startup.
+7. Connect the portable RTU receiver and SP service to Task_Comm / Task_Control; replace the CubeMX placeholder task with the approved static application task startup. Keep the motor driver and RS485 transmitter disabled and the RX/timer IRQs inactive during initialization. After `osKernelInitialize()`, require successful `app_rtos_init()` before calling `osKernelStart()` or enabling the adapter. A false return is a boot error; call `Error_Handler()` and do not start the scheduler. A resource creation failure during initialization stops boot directly; do not retry a partial initialization without resetting.
 8. Capture TX / RX / DE waveforms and run Modbus Poll / QModMaster tests.
 
 Do not mark W1 complete until the CubeIDE build, ST-Link download and real

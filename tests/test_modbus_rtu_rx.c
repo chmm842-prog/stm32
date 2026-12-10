@@ -175,6 +175,70 @@ void test_rx_rejects_invalid_arguments_without_changing_state(void)
                       mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
 }
 
+static void test_rx_t1_5_boundary_and_t3_5_frame_boundary(void)
+{
+    uint8_t request[8];
+    uint8_t output[8];
+    size_t length = 0U;
+
+    (void)make_request(request);
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_append(&receiver, request, 3U));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_note_interchar_gap(&receiver, 750U));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_append(&receiver, &request[3], 5U));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_FRAME_READY, mb_rtu_rx_on_gap_timeout(&receiver));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_note_interchar_gap(&receiver, 1750U));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(request), length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(request, output, sizeof(request));
+}
+
+static void test_rx_late_resume_discards_until_t3_5_even_before_dma_delivers_bytes(void)
+{
+    const uint32_t late_gaps[] = {751U, 1749U};
+    uint8_t request[8];
+    uint8_t output[8];
+    size_t length = 0U;
+
+    (void)make_request(request);
+    for (size_t i = 0U; i < sizeof(late_gaps)/sizeof(late_gaps[0]); ++i) {
+        if (i == 0U) {
+            TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_append(&receiver, request, 3U));
+        }
+        TEST_ASSERT_EQUAL(MB_RTU_RX_INTERCHAR_TIMEOUT,
+                          mb_rtu_rx_note_interchar_gap(&receiver, late_gaps[i]));
+        TEST_ASSERT_EQUAL(MB_RTU_RX_INTERCHAR_TIMEOUT,
+                          mb_rtu_rx_append(&receiver, request, sizeof(request)));
+        TEST_ASSERT_EQUAL(MB_RTU_RX_INTERCHAR_TIMEOUT, mb_rtu_rx_on_gap_timeout(&receiver));
+        TEST_ASSERT_EQUAL(MB_RTU_RX_NO_FRAME,
+                          mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
+    }
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_append(&receiver, request, sizeof(request)));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_FRAME_READY, mb_rtu_rx_on_gap_timeout(&receiver));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(request, output, sizeof(request));
+}
+
+static void test_rx_timing_error_does_not_erase_queued_frames(void)
+{
+    uint8_t request[8];
+    uint8_t output[8];
+    size_t length = 0U;
+
+    (void)make_request(request);
+    for (size_t i = 0U; i < MB_RTU_RX_SLOT_COUNT; ++i) {
+        TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_append(&receiver, request, sizeof(request)));
+        TEST_ASSERT_EQUAL(MB_RTU_RX_FRAME_READY, mb_rtu_rx_on_gap_timeout(&receiver));
+    }
+    TEST_ASSERT_EQUAL(MB_RTU_RX_INTERCHAR_TIMEOUT,
+                      mb_rtu_rx_note_interchar_gap(&receiver, 751U));
+    TEST_ASSERT_EQUAL(MB_RTU_RX_INTERCHAR_TIMEOUT, mb_rtu_rx_on_gap_timeout(&receiver));
+    for (size_t i = 0U; i < MB_RTU_RX_SLOT_COUNT; ++i) {
+        TEST_ASSERT_EQUAL(MB_RTU_RX_OK, mb_rtu_rx_take(&receiver, output, sizeof(output), &length));
+        TEST_ASSERT_EQUAL_UINT(sizeof(request), length);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY(request, output, sizeof(request));
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -185,5 +249,8 @@ int main(void)
     RUN_TEST(test_rx_oversized_candidate_is_discarded_until_t3_5_then_recovers);
     RUN_TEST(test_rx_residual_and_concatenated_adus_are_not_mistaken_for_valid_frames);
     RUN_TEST(test_rx_rejects_invalid_arguments_without_changing_state);
+    RUN_TEST(test_rx_t1_5_boundary_and_t3_5_frame_boundary);
+    RUN_TEST(test_rx_late_resume_discards_until_t3_5_even_before_dma_delivers_bytes);
+    RUN_TEST(test_rx_timing_error_does_not_erase_queued_frames);
     return UNITY_END();
 }

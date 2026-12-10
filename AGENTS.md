@@ -186,14 +186,14 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 - 已合并的主机基础：CMake / Unity v2.6.1 主机测试骨架及 CI；Modbus RTU CRC16、FC01/03/04/05/06/10 请求解析、正常响应、异常响应、通用 RAM 寄存器访问。首个正式寄存器为 Holding Register `0x0000`（SP，0.01%，范围 0–10000），FC03 可读，FC06/FC10 仅在应用授权下允许单播写入，仅 RAM 保存，广播不能修改 SP；其他设备寄存器地址继续待评审。
 - 当前 W1 分支新增：`firmware/protocol/modbus_rtu_rx.c/.h` 提供 256 字节 ADU 上限、t3.5 完帧接口和三槽 SPSC 帧队列；`firmware/app/mb_comm_service.c/.h` 提供 Task_Comm 独占 SP 快照服务和非阻塞 Task_Control 发布回调；`firmware/app/rtos_app.c/.h` 创建四个静态 CMSIS_V2 任务、静态 SP 队列、心跳和 RX 事件通知。Task_Comm 用短临界区包围接收队列的复制/释放，保护优先级 6 ISR 生产者与任务消费者共享的元数据；协议处理与发送位于临界区外。新增 RTOS/CMSIS API mock 编译检查。
 - 测试：主机测试 69 项（原 60 项 + 9 项通信任务测试），CTest 6 组。基线 `6816d59` 的 [Push CI](https://github.com/chmm842-prog/stm32/actions/runs/48467841480) 已通过，后续提交以 [Actions](https://github.com/chmm842-prog/stm32/actions) 对应 SHA 为准。CMSIS mock 仅用于主机自检。
-- 待评审的实现策略：SP 发布回调若无法将新设定值放入 Task_Control 队列，则本次 Modbus 写不更新服务快照且不发送响应；RTU 接收队列满时丢弃当前整帧直到 t3.5 后恢复；SP 队列深度暂定 4。以上过载策略和队列深度需在周交付 PR 合并前向用户说明并确认，必要时先更新设计文档再改代码。RS485 目标驱动尚未实现；在编写前需明确 USART IDLE 事件、DMA 缓冲区推进与 t1.5/t3.5 判帧之间的时序处理，不能仅凭主机收帧器测试宣称 Modbus RTU 时序已合规。
+- 待评审的实现策略：SP 发布回调若无法将新设定值放入 Task_Control 队列，则本次 Modbus 写不更新服务快照且不发送响应；RTU 接收队列满时丢弃当前整帧直到 t3.5 后恢复；SP 队列深度暂定 4。以上过载策略和队列深度需在周交付 PR 合并前向用户说明并确认，必要时先更新设计文档再改代码。主机收帧器已补 115200 场景下 t1.5 帧内间隔判废和 t3.5 恢复；RS485 目标 LL 驱动尚未实现，需按配置工作表接入实际间隔测量和事件排序，不能仅凭主机测试宣称 RTU 时序已合规。
 - FreeRTOS 初始任务栈分配暂为 Control 512、Comm 512、Storage 384、Monitor 256 个 StackType_t 单位；必须在目标板运行后测量 high-water mark，再按实测调整，当前不是已验收值。
 - 设计基线：规范 v1.0.3 已包含 v1.0.2 的用户确认故障处置，并登记天空星青春版硬件平台与 HIL ADC PC0 / ADC1_IN10。急停回路断线、堵转和驱动故障立即停 STEP、关驱动并锁存。4–20mA 传感器故障默认保持当前阀位，符合 §2.4 的全部条件才允许按位置闭环移动到所配置的工艺安全开度。
 - 硬件待确认：开发板型号和 PCB V1.0 已由用户确认；立创官方资料确认天空星青春版 HSE 8MHz、LSE 未贴装、PA0 用户按键、PB2 板载 LED、PD3 TF 检测、PA11/PA12 USB、PA13/PA14 SWD、TF 使用 SDIO、板载 SPI Flash 未贴装、无板载 Ethernet PHY。HIL ADC 引脚变更已由用户确认并写入规范 v1.0.3：PC0 / ADC1_IN10；PA0 保留按键。HSE 晶振丝印、排针实际焊接状态、PC0 模拟信号连通性、其他引脚连通性及 ST-Link DEV_ID 仍待实物确认。其余 TMC2209 模块型号及 EN 电阻、编码器型号、V/I 模块量程与 0V 输入时输出电流、CAN 收发器型号与供电仍待确认。
 - 当前硬件文档：`docs/01_hardware_map.md` 已登记天空星青春版 PCB V1.0、板载资源及用户批准的 PC0 / ADC1_IN10 分配；`docs/w1_cubeide_configuration.md` 已更新 CubeIDE 工程配置与 ADC 方案。`firmware/firmware.ioc`、`.project`、`.cproject` 和链接脚本已加入本分支；CubeMX 生成的 HAL/CMSIS/FreeRTOS 源码仍待本机 CubeIDE 生成。BOR、实测引脚连通性、电气连接、晶振丝印及排针焊接状态仍待实测。
 - 下一步（仍按 W1 整周交付）：在本机 STM32CubeIDE 1.19.0 打开 `firmware/firmware.ioc` 并执行 CubeMX 代码生成；检查生成差异和 FreeRTOS 静态配置；执行真实 CubeIDE 编译、ST-Link 下载与时钟/BOR 核验；随后完成 USART2 + DMA + IDLE、TIM3 t3.5、RS485 DE/DMA/TC LL 驱动，将 RTU 接收器和 SP 服务接入 Task_Comm/Task_Control，最后抓取 TX/RX/DE 波形。
 - 当前配置门槛：本机已有 CubeIDE 1.19.0。原 `.ioc` 导入报告 ADC1 DMA 未绑定、SYS.Debug 和 USART2 参数无效。现已调整映射和枚举，启用 TIM3 OPM、选择 USART2 LL。修订后仅做离线核对，仍需完整导入、生成并检查实际代码。需先准备 STM32Cube FW_F4 V1.28.3，核实 ARM GCC 可启动。
-- 本次自检：有条件通过。Task_Comm 只重试被明确拒收的原始应答，暂定最多 3 次、间隔 1 tick、截止 3 ticks，收到新数据时取消。拒收次数和放弃应答次数分开统计。板级适配器仍须检查总线空闲、复制应答并处理 TC。Clang 静态分析及 RISC-V 仿真 CTest 6/6、Unity 69/69 通过，移除重试、取消或截止保护均被测试发现。CubeMX 回读、目标编译和上板未通过验收，见 [W1 验证记录](docs/debug_logs/w1_cubeide_generation.md)。
+- 本次自检：有条件通过。GCC 严格编译、CTest 11/11、Unity 78/78；覆盖 t1.5/t3.5 边界、坏帧恢复和五个 RTOS 对象创建失败点。启动资源失败记录阶段并停在错误处理，复位后才能重试。GCC 静态分析只报告有意的故障停机循环。SP 队列深度 4 及发送 3 次 / 1 tick 间隔 / 3 tick 截止保持原值，待实测验收。CubeMX 生成、目标编译和实板波形仍待验证。
 
 ## 10. 会话收尾清单
 

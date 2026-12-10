@@ -33,6 +33,18 @@ typedef bool (*app_rs485_tx_start_fn)(
     const uint8_t *adu,
     size_t adu_length);
 
+/* Startup diagnostic for the debugger; nonzero means reset is required. */
+typedef enum {
+    APP_BOOT_OK = 0,
+    APP_BOOT_SP_QUEUE,
+    APP_BOOT_COMM_SERVICE,
+    APP_BOOT_TASK_CONTROL,
+    APP_BOOT_TASK_COMM,
+    APP_BOOT_TASK_STORAGE,
+    APP_BOOT_TASK_MONITOR
+} app_boot_fault_t;
+extern volatile app_boot_fault_t g_app_boot_fault;
+
 /* Heartbeat counters are 32-bit, single-writer values read by Task_Monitor. */
 extern volatile uint32_t g_app_task_heartbeat[APP_TASK_COUNT];
 
@@ -48,7 +60,13 @@ extern volatile uint16_t g_app_control_setpoint;
  * Task_Comm protocol service. Call after osKernelInitialize() and before
  * osKernelStart(). Slave address is 1..247; initial SP is 0..10000 in 0.01%.
  * A valid non-blocking TX adapter is required. All RTOS objects use static
- * storage; this function is one-shot and task-context only.
+ * storage; this function is one-shot and task-context only. Before calling,
+ * keep outputs safe (drive disabled, STEP inactive, DE low) and communication
+ * IRQs/DMA disabled. Never enable them or start the scheduler on false.
+ * Invalid preconditions return false without allocating objects. An object
+ * creation or service setup failure after a valid attempt does not return:
+ * it records the cause, masks interrupts and enters the board Error_Handler.
+ * Reset is required. Do not reuse partial static FreeRTOS objects in place.
  */
 bool app_rtos_init(
     uint8_t slave_address,
@@ -72,6 +90,13 @@ bool app_rtos_comm_step(void);
 mb_rtu_rx_status_t app_rtos_rx_append_from_isr(
     const uint8_t *data,
     size_t length);
+
+/*
+ * Report measured silence on RX resumption, not just a USART IDLE interrupt.
+ * Serialize with append and t3.5 handling at NVIC priority 6. Call before
+ * appending resumed bytes. At >=t3.5 finish the previous frame first.
+ */
+mb_rtu_rx_status_t app_rtos_rx_interchar_gap_from_isr(uint32_t silence_us);
 
 /*
  * Complete an RTU candidate from the TIM3 t3.5 ISR.

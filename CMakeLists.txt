@@ -68,3 +68,10 @@ add_executable(test_rtos_comm tests/test_rtos_comm.c $<TARGET_OBJECTS:rtos_app_s
 target_include_directories(test_rtos_comm PRIVATE tests/mocks/rtos)
 target_link_libraries(test_rtos_comm PRIVATE modbus_rtu unity project_warnings)
 add_test(NAME test_rtos_comm COMMAND test_rtos_comm)
+
+# Each case is a fresh simulated boot: the init fault is reset-only by design.
+foreach(failure_stage RANGE 1 5)
+    add_test(NAME test_rtos_init_failure_${failure_stage}
+             COMMAND test_rtos_comm ${failure_stage})
+    set_tests_properties(test_rtos_init_failure_${failure_stage} PROPERTIES TIMEOUT 5)
+endforeach()
