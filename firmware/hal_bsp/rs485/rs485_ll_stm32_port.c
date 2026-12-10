@@ -166,9 +166,20 @@ static rs485_ll_rx_dma_event_t rs485_stm32_take_rx_dma_event(void *context, uint
 
 static bool rs485_stm32_recover_rx_dma(void *context)
 {
+    uint32_t short_wait = 8U;
     (void)context;
     if ((USART2->CR1 & USART_CR1_RE) == 0U) return true;
-    if (!rs485_stm32_disable_stream(DMA1_Stream5)) return false;
+
+    LL_USART_DisableDMAReq_RX(USART2);
+    DMA1_Stream5->CR &= ~DMA_SxCR_EN;
+    while (((DMA1_Stream5->CR & DMA_SxCR_EN) != 0U) && (short_wait > 0U)) {
+        --short_wait;
+    }
+    if ((DMA1_Stream5->CR & DMA_SxCR_EN) != 0U) {
+        USART2->CR1 &= ~USART_CR1_RE;
+        return false;
+    }
+
     DMA1->HIFCR = RS485_DMA_RX_CLEAR_FLAGS;
     DMA1_Stream5->NDTR = 2U;
     DMA1_Stream5->CR |= DMA_SxCR_EN;
