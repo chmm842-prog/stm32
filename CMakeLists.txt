@@ -69,6 +69,19 @@ target_include_directories(test_rtos_comm PRIVATE tests/mocks/rtos)
 target_link_libraries(test_rtos_comm PRIVATE modbus_rtu unity project_warnings)
 add_test(NAME test_rtos_comm COMMAND test_rtos_comm)
 
+# Exercise the RS485 LL state machine with deterministic DMA / USART / TIM mocks.
+# The STM32 register adapter is syntax-checked separately after CubeMX generation.
+add_executable(test_rs485_ll
+    tests/test_rs485_ll.c
+    firmware/hal_bsp/rs485/rs485_ll.c
+)
+target_include_directories(test_rs485_ll PRIVATE
+    tests/mocks/rs485
+    firmware/hal_bsp/rs485
+)
+target_link_libraries(test_rs485_ll PRIVATE unity project_warnings)
+add_test(NAME test_rs485_ll COMMAND test_rs485_ll)
+
 # Each case is a fresh simulated boot: the init fault is reset-only by design.
 foreach(failure_stage RANGE 1 5)
     add_test(NAME test_rtos_init_failure_${failure_stage}
