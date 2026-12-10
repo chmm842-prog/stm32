@@ -1,7 +1,7 @@
 # W1 STM32CubeIDE configuration worksheet
 
-Status: **board target identified; configuration worksheet updated; the actual .ioc project is not generated yet.**
-Reason: the design currently assigns ADC1_IN0 to PA0, which is also the SkyStar core-board user button. The final ADC pin must be approved before the .ioc is frozen. Physical crystal marking and header soldering also remain to be checked.
+Status: **CubeIDE project metadata and firmware.ioc configuration are now prepared; CubeMX-generated Core / Drivers / Middlewares source and a real target build remain pending.**
+The user approved PC0 / ADC1_IN10 for HIL ADC. Physical crystal marking, expansion-header soldering and continuity still require board-side checks.
 
 ## 1. IDE and project type
 
@@ -43,11 +43,13 @@ if the marking or oscillator circuit differs, stop and recalculate.
 | RTU gap timer | TIM3 one-pulse; design target 1MHz counter and 1750 counts at 115200 bit/s | Requires confirmed APB1 timer clock |
 | USART2 / DMA / TIM3 IRQ | Priority 6 | Must be FreeRTOS syscall-safe |
 | FreeRTOS | CMSIS_V2 interface | Pending CubeIDE middleware generation |
-| HIL ADC | Existing design PA0 / ADC1_IN0 conflicts with onboard user button; PC0 / ADC1_IN10 is the recommended remap | Blocked on user approval; do not finalize .ioc yet |
+| HIL ADC | PC0 / ADC1_IN10; ADC1, TIM2_TRGO 1kHz rising edge, DMA2 Stream0 circular; PA0 reserved for board key | User-approved; included in firmware.ioc; physical signal continuity pending |
 
 ## 4. Board-specific pin reservations
 
-- PA0 is connected to the onboard user button. Do not enable the HIL ADC on PA0 unless the button circuit is physically isolated. Recommended alternative is PC0 / ADC1_IN10; this changes the system pin allocation and requires user approval plus a docs/00 §8 entry.
+- PA0 is connected to the onboard user button and is reserved as `BOARD_KEY`; HIL ADC must not be assigned to PA0.
+- PC0 / ADC1_IN10 is the user-approved HIL ADC input. The `.ioc` assigns ADC1 channel 10, TIM2 TRGO rising-edge trigger at 1kHz, and DMA2 Stream0 circular mode. ADC sampling time is set to 84 ADC cycles; the firmware will own the 10-sample DMA buffer.
+- PD7 is `RS485_DE` and is initialized low; verify the actual SP3485 DE and /RE polarity before connecting the module.
 - PB2 is the onboard LED (active high); reserve it for board status only.
 - PD3 is the TF-card detect input (active low); do not use it as HOME.
 - PC8–PC12 and PD2 are the TF-card SDIO group. Leave SDIO disabled in W1 unless TF storage is explicitly added.
@@ -86,15 +88,16 @@ The W1 branch now contains `firmware/app/rtos_app.c/.h`:
 - Initial stack allocations: Control 512, Comm 512, Storage 384, Monitor 256 StackType_t words. These are provisional until target high-water marks are measured.
 - The host CI compiles this layer against API-shape mocks only. This does not verify the actual CubeIDE/CMSIS/FreeRTOS package ABI.
 
-## 7. Code integration order
+## 7. CubeIDE project generation and integration order
 
-1. Generate and build the minimal CubeIDE project.
-2. Confirm the actual clock tree and download / debug with ST-Link.
-3. Add the four static FreeRTOS tasks and heartbeat counters.
-4. Add the static SP command queue and connect the portable communication service.
-5. Add USART2 DMA + IDLE, TIM3 t3.5, and RS485 DE / DMA / TC driver.
-6. Connect the frame receiver to Task_Comm and the SP queue to Task_Control.
-7. Capture TX / RX / DE waveforms and run Modbus Poll / QModMaster tests.
+1. Open `firmware/firmware.ioc` in STM32CubeIDE 1.19.0 (CubeMX 6.15.0) and generate code with Toolchain / IDE = STM32CubeIDE and STM32Cube FW_F4 V1.28.3.
+2. Inspect the generated diff. Confirm HSE 8MHz, SYSCLK 168MHz, APB1 42MHz, APB2 84MHz, TIM7 HAL timebase, PC0 / ADC1_IN10, ADC1 DMA2 Stream0, TIM2 TRGO 1kHz, USART2 PA2/PA3 + DMA1 Stream5/6, TIM3 prescaler 83 / period 1749, and PD7 reset-low.
+3. Confirm `FreeRTOSConfig.h` has static allocation enabled, stack overflow checking level 2, malloc-failure hook, and `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY = 5`.
+4. Build the generated CubeIDE project and record the actual GNU Make / ARM GCC command from the Console. CubeMX generation and target build have not been executed in the remote authoring environment.
+5. Download / debug with ST-Link; read DEV_ID 0x413, verify the actual clock and BOR Level 3.
+6. Complete the USART2 LL driver: circular RX DMA + IDLE, TIM3 t3.5, RS485 DE / TX DMA / USART TC direction control.
+7. Connect the portable RTU receiver and SP service to Task_Comm / Task_Control; replace the CubeMX placeholder task with the approved static application task startup.
+8. Capture TX / RX / DE waveforms and run Modbus Poll / QModMaster tests.
 
 Do not mark W1 complete until the CubeIDE build, ST-Link download and real
 TX/RX/DE waveform evidence are recorded.

@@ -1,6 +1,6 @@
 # Hardware map and board bring-up record
 
-Status: **board model and PCB revision confirmed by the user; official board resources cross-checked; physical continuity and bring-up evidence remain pending.**
+Status: **board model, PCB revision and HIL ADC pin decision confirmed by the user; official board resources cross-checked; physical continuity and bring-up evidence remain pending.**
 
 This file separates (1) user-confirmed board identity, (2) official board documentation,
 (3) project signal allocation, and (4) measurements that still require the actual board.
@@ -37,8 +37,9 @@ Official references:
 
 | MCU pin / group | Board function | Project impact |
 |---|---|---|
-| PA0 | Onboard user button | **Conflict:** current HIL ADC1_IN0 allocation uses PA0. Do not finalize ADC on PA0 until the button circuit is deliberately disconnected or the ADC pin is remapped. |
-| PB2 | Onboard LED, active high | Not allocated by current project; keep available for bring-up indication if needed. |
+| PA0 | Onboard user button | Reserved for the board button input; no longer used by HIL ADC. |
+| PB2 | Onboard LED, active high | Available for board bring-up/status indication; actual LED polarity should be checked during bring-up. |
+| PC0 | HIL current-loop ADC input, ADC1_IN10 | **User-approved allocation:** use PC0 for ADC1; verify external analog wiring and expansion-header continuity on the actual board. |
 | PD3 | TF-card detect, active low | Do not allocate to HOME switch; current HOME allocation PE3 is separate. |
 | PC8–PC12, PD2 | TF-card SDIO 4-bit signals | Avoid if the TF card interface is to remain available. |
 | PA11 / PA12 | USB D− / D+ | Reserved while using the Type-C USB device interface. |
@@ -76,7 +77,7 @@ The following is the current system-design allocation, pending physical continui
 | HOME switch | EXTI3 | PE3 | External sensor; separate from onboard TF detect PD3 |
 | Emergency-stop control / feedback | GPIO | PD14 / PD15 | Safety circuit pending physical verification |
 | HIL DAC output | DAC1_CH1 | PA4 | External V/I loop; pending analog-front-end check |
-| HIL ADC readback | ADC1_IN0 | PA0 | **Blocked by onboard user button; pending user decision to retain PA0 or remap to PC0 / ADC1_IN10** |
+| HIL ADC readback | ADC1_IN10 | PC0 | **Approved by user; external signal wiring and physical continuity pending** |
 | External W25Q64 | SPI2 alternate pins | PB13 / PB14 / PB15; CS PB12 | External device required; board's onboard SPI Flash is not populated |
 | VOFA+ | USART1 | PA9 / PA10 | External USB-TTL; shares the board's debug-header UART1 routing |
 
@@ -100,22 +101,21 @@ not a crystal, stop and recalculate the clock tree.
 LSE is not populated on the Youth Edition. Do not configure LSE as the RTC clock
 source; if RTC is later enabled, choose and validate an available source such as LSI.
 
-## 5. ADC pin conflict decision
+## 5. ADC pin allocation decision (approved)
 
-The system design currently assigns the 4–20mA HIL ADC input to PA0
-(ADC1_IN0). The SkyStar core-board documentation maps PA0 to its onboard user
-button. The button is therefore electrically present on the same MCU pin and
-can disturb the analog measurement when pressed.
+The original HIL ADC allocation PA0 / ADC1_IN0 conflicted with the SkyStar
+Youth Edition onboard user button. The user explicitly approved option A on
+2026-12-10: **use PC0 / ADC1_IN10 for the HIL current-loop ADC input**.
 
-Recommended option: remap the HIL ADC input to PC0 (ADC1_IN10), which is an
-ADC-capable STM32F407 pin and is not listed as an onboard core-board resource.
-This changes the design pin allocation and must be approved by the user before
-updating docs/00_system_design_spec.md and generating the final .ioc.
+The analog front end is unchanged: 150Ω 0.1% shunt, 1kΩ series resistor,
+Schottky clamps to 3.3V/GND and the pin-side capacitor remain as specified in
+`docs/00_system_design_spec.md`. PA0 is reserved for the onboard user button.
 
-Alternative: retain PA0 only if the onboard button circuit is deliberately
-isolated/removed and the analog input network is verified not to be affected.
-Do not assume that merely avoiding button presses is an adequate production
-solution.
+The design baseline and CubeMX configuration are updated accordingly. The
+remaining physical checks are the actual external signal wire to PC0, expansion
+header soldering / continuity, and safe ADC readings before connecting the
+current loop. Do not connect the 4–20mA loop until the front-end voltage range
+and clamp behavior have been checked.
 
 ## 6. User / physical evidence still required
 
@@ -127,7 +127,7 @@ solution.
 - [ ] Configure BOR Level 3 and save the actual option-byte screenshot.
 - [ ] Verify 3.3V and 5V rails with a multimeter.
 - [ ] Verify USART2 PA2 / PA3, PD7 and external-module pins with power removed.
-- [ ] Confirm ADC pin decision (PA0 isolation or PC0 remap).
+- [x] HIL ADC pin decision: PC0 / ADC1_IN10 approved by user; [ ] verify the external signal is physically wired to PC0.
 - [ ] Confirm SP3485 module model and whether DE and /RE are separate or tied.
 - [ ] Confirm emergency-stop feedback wiring option before W2.
 
@@ -139,6 +139,7 @@ solution.
 - [ ] Confirm 3.3V and 5V rails with a multimeter.
 - [ ] Verify HSE frequency against crystal marking.
 - [ ] Verify USART2 PA2 / PA3 and PD7 continuity with power removed.
+- [ ] Verify the 4–20mA analog input reaches PC0 and is not shorted / loaded by another board function.
 - [ ] Verify DMA and TIM3 configuration after CubeIDE generation.
 - [ ] Capture TX, RX and DE with the logic analyzer; confirm DE falls only after USART TC.
 - [ ] Record all measured values, screenshots and test conditions under docs/debug_logs.

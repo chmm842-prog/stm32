@@ -4,10 +4,10 @@ STM32F407VET6 + FreeRTOS valve / flow closed-loop control prototype.
 
 ## Project status
 
-- Design baseline: `docs/00_system_design_spec.md` v1.0.2.
+- Design baseline: `docs/00_system_design_spec.md` v1.0.3 (SkyStar Youth Edition board and PC0 / ADC1_IN10 HIL ADC pin confirmed).
 - Main branch: Modbus RTU parser, response builder and RAM register access merged.
 - W1 development branch: portable RTU frame queue, Task_Comm SP publication service and static CMSIS_V2 task scaffold are implemented; the branch CI also compiles the RTOS layer against API-shape mocks.
-- STM32CubeIDE project and `.ioc`: pending board model, schematic and actual HSE frequency confirmation. Mock compilation is not a real target build.
+- STM32CubeIDE project shell is being added under `firmware/` (`firmware.ioc`, `.project`, `.cproject`, linker script). The `.ioc` targets STM32F407VET6 / HSE 8MHz, USART2 DMA, TIM3 t3.5, FreeRTOS CMSIS_V2 and HIL ADC PC0 / ADC1_IN10. CubeMX-generated HAL / CMSIS / FreeRTOS sources and the real CubeIDE build remain pending; mock compilation is not a target build.
 - Hardware measurements: pending; no unmeasured values are claimed as test results.
 
 ## Host tests
