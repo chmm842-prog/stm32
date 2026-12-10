@@ -148,12 +148,29 @@ static void app_task_comm(void *argument)
         (void)osThreadFlagsWait(APP_COMM_EVENT_RX_FRAME, osFlagsWaitAny, wait_ticks);
         __DMB();
 
-        while (mb_rtu_rx_take(
-                   &s_rtu_receiver,
-                   request_adu,
-                   sizeof(request_adu),
-                   &request_length) == MB_RTU_RX_OK) {
-            const mb_comm_result_t result = mb_comm_service_process(
+        for (;;) {
+            mb_rtu_rx_status_t rx_status;
+            mb_comm_result_t result;
+
+            /*
+             * The producer runs in priority-6 USART2/TIM3 ISRs. Protect the
+             * bounded copy-and-release operation so an ISR cannot observe
+             * partially updated SPSC queue metadata. No RTOS API is called
+             * inside this short critical section.
+             */
+            taskENTER_CRITICAL();
+            rx_status = mb_rtu_rx_take(
+                &s_rtu_receiver,
+                request_adu,
+                sizeof(request_adu),
+                &request_length);
+            taskEXIT_CRITICAL();
+
+            if (rx_status != MB_RTU_RX_OK) {
+                break;
+            }
+
+            result = mb_comm_service_process(
                 &s_comm_service,
                 request_adu,
                 request_length,
