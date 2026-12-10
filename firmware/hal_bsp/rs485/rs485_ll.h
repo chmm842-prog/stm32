@@ -15,6 +15,7 @@ extern "C" {
 #define RS485_LL_CHAR_TIME_US 87U
 /* One character plus 38 us ISR-latency margin gives a t3.5 boundary guard. */
 #define RS485_LL_T3_5_GUARD_US 125U
+#define RS485_LL_T3_5_TIMEOUT_US (RS485_LL_T3_5_US + RS485_LL_T3_5_GUARD_US)
 
 typedef enum {
     RS485_LL_TX_IDLE = 0,
@@ -25,8 +26,7 @@ typedef enum {
 
 typedef enum {
     RS485_LL_TIMER_IDLE = 0,
-    RS485_LL_TIMER_T3_5,
-    RS485_LL_TIMER_GUARD
+    RS485_LL_TIMER_T3_5
 } rs485_ll_timer_phase_t;
 
 typedef struct {
