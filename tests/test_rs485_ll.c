@@ -25,6 +25,7 @@ typedef struct {
     uint16_t timer_count;
     bool tx_event_pending;
     bool tx_event_error;
+    bool tx_data_started;
     bool tc_irq_enabled;
     bool tc_flag;
     bool uart_error;
@@ -102,12 +103,13 @@ static bool mock_start_tx_dma(void *context, const uint8_t *data, size_t length)
     return true;
 }
 
-static bool mock_take_tx_dma_event(void *context, bool *transfer_error)
+static bool mock_take_tx_dma_event(void *context, bool *transfer_error, bool *data_started)
 {
     mock_port_t *mock = (mock_port_t *)context;
     if (!mock->tx_event_pending) return false;
     mock->tx_event_pending = false;
     *transfer_error = mock->tx_event_error;
+    *data_started = mock->tx_data_started;
     return true;
 }
 
@@ -313,6 +315,7 @@ void setUp(void)
     mock_port.configure_ok = true;
     mock_port.rx_enable_ok = true;
     mock_port.tx_start_ok = true;
+    mock_port.tx_data_started = true;
     mock_port.rx_line_high = true;
     TEST_ASSERT_TRUE(rs485_ll_init(&driver, &mock_port_ops));
     TEST_ASSERT_TRUE(rs485_ll_start(&driver));
@@ -489,6 +492,21 @@ static void test_tx_dma_error_still_waits_for_usart_tc_before_deasserting_de(voi
     TEST_ASSERT_TRUE(mock_port.rx_enabled);
 }
 
+static void test_tx_dma_error_before_first_byte_releases_de_without_waiting_for_tc(void)
+{
+    const uint8_t response[] = {0x01U, 0x03U, 0x00U, 0x00U};
+    TEST_ASSERT_TRUE(rs485_ll_tx_start(&driver, response, sizeof(response)));
+    mock_port.tx_event_pending = true;
+    mock_port.tx_event_error = true;
+    mock_port.tx_data_started = false;
+    rs485_ll_dma_tx_irq_handler(&driver);
+    TEST_ASSERT_EQUAL_UINT32(1U, driver.tx_dma_errors);
+    TEST_ASSERT_EQUAL_UINT(RS485_LL_TX_IDLE, driver.tx_state);
+    TEST_ASSERT_FALSE(mock_port.de_high);
+    TEST_ASSERT_TRUE(mock_port.rx_enabled);
+    TEST_ASSERT_FALSE(mock_port.tc_irq_enabled);
+}
+
 static void test_tx_start_failure_returns_false_without_leaving_de_high(void)
 {
     const uint8_t response[] = {0x01U, 0x03U, 0x00U, 0x00U};
@@ -521,6 +539,7 @@ int main(void)
     RUN_TEST(test_tx_refuses_active_rx_low_bus_or_pending_dma);
     RUN_TEST(test_tx_owns_copy_and_releases_de_only_after_usart_tc);
     RUN_TEST(test_tx_dma_error_still_waits_for_usart_tc_before_deasserting_de);
+    RUN_TEST(test_tx_dma_error_before_first_byte_releases_de_without_waiting_for_tc);
     RUN_TEST(test_tx_start_failure_returns_false_without_leaving_de_high);
     RUN_TEST(test_tx_rejects_second_start_while_first_is_in_flight);
     return UNITY_END();
