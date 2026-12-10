@@ -220,7 +220,7 @@ bool rs485_ll_tx_start(void *context, const uint8_t *adu, size_t adu_length)
     }
 
     irq_state = driver->port.irq_save(driver->port.context);
-    if ((driver->tx_state != RS485_LL_TX_PREPARING) ||
+    if ((driver->tx_state != RS485_LL_TX_PREPARING) || driver->rx_active ||
         !driver->port.rx_line_idle(driver->port.context) ||
         driver->port.rx_dma_pending(driver->port.context)) {
         driver->tx_state = RS485_LL_TX_IDLE;
