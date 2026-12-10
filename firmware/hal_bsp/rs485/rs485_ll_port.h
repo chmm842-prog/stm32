@@ -21,7 +21,7 @@ typedef struct {
     rs485_ll_rx_dma_event_t (*take_rx_dma_event)(void *, uint8_t *);
     bool (*recover_rx_dma)(void *);
     bool (*start_tx_dma)(void *, const uint8_t *, size_t);
-    bool (*take_tx_dma_event)(void *, bool *);
+    bool (*take_tx_dma_event)(void *, bool *, bool *);
     void (*stop_tx_dma)(void *);
     void (*set_tc_irq_enabled)(void *, bool);
     bool (*tc_pending)(void *);
