@@ -64,10 +64,10 @@ The following is the current system-design allocation, pending physical continui
 | RS485 TX | USART2 | PA2 | Alternate USART2 pin mapping; pending continuity check |
 | RS485 RX | USART2 | PA3 | Alternate USART2 pin mapping; pending continuity check |
 | RS485 DE/RE | GPIO output | PD7 | Pending module polarity and continuity check |
-| USART2 RX | DMA1 Stream 5, Channel 4 | Main SRAM buffer only | Pending CubeIDE generation and runtime check |
+| USART2 RX | DMA1 Stream 5, Channel 4 | Two-byte circular buffer in main SRAM; HT/TC alternate per byte, IRQ priority 6 | Pending CubeIDE generation and runtime timing check |
 | USART2 TX | DMA1 Stream 6, Channel 4 | Main SRAM buffer only | Pending CubeIDE generation and runtime check |
-| RTU t3.5 | TIM3 one-pulse | APB1 timer clock; 1MHz tick, 1.75ms at 115200 bit/s | Pending clock-tree and timer measurement |
-| USART2 / DMA / TIM3 IRQ | NVIC | Priority 6 | Must remain FreeRTOS syscall-safe (numerically 5 or greater) |
+| RTU t1.5 / t3.5 | TIM3 one-pulse | APB1 timer clock; 1MHz tick, 750µs / 1750µs thresholds; 125µs t3.5 DMA-boundary guard | Pending clock-tree, ISR-latency and timer measurement |
+| USART2 / DMA1 Stream5 / Stream6 / TIM3 IRQ | NVIC | Priority 6 | Must remain FreeRTOS syscall-safe (numerically 5 or greater); RX DMA IRQ occurs once per byte |
 | SWDIO / SWCLK | Serial Wire | PA13 / PA14 | Board-documented; ST-Link connection not yet tested |
 | CAN RX/TX | CAN1 | PD0 / PD1 | External transceiver required; pending continuity and module check |
 | Stepper STEP | TIM4_CH1 | PD12 | External driver; pending continuity check |
