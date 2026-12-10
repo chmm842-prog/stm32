@@ -20,9 +20,9 @@ Target: 嘉立创·天空星 STM32F407VET6 青春版核心板, PCB V1.0.
 
 ## Current limitation / status
 
-The repository now contains the CubeMX configuration and CubeIDE project shell. The remote authoring environment does not have STM32CubeIDE, STM32CubeMX or `arm-none-eabi-gcc`; therefore the CubeMX code-generation step and the target firmware build have **not** been executed here. Do not treat the project as build-verified until the local CubeIDE generation and build succeed.
+The repository now contains the CubeMX configuration, CubeIDE project shell, USART2 / DMA / TIM3 RS485 LL driver source, Task_Comm TX adapter and deterministic host mocks. The remote authoring environment does not have STM32CubeIDE, STM32CubeMX or `arm-none-eabi-gcc`; therefore the CubeMX code-generation step and the target firmware build have **not** been executed here. The portable driver core and STM32 register adapter have only been host-checked (the target adapter against API-shape stubs); do not treat the project as build-verified until the local CubeIDE generation and real target build succeed.
 
-The generated CubeMX default task is a temporary static placeholder. Before W1 is accepted, integrate `app_rtos_init()` and the four static application tasks in `firmware/app/rtos_app.c`, then remove the placeholder task in a controlled regeneration / user-code-preserving change.
+The generated CubeMX default task is a temporary static placeholder. Use `app_rs485_modbus_init(1U, 0U, true)` after `osKernelInitialize()` and after `MX_GPIO_Init()`, `MX_DMA_Init()`, `MX_USART2_UART_Init()` and `MX_TIM3_Init()`, but before `osKernelStart()`. This wrapper binds `rs485_ll_tx_start()` to the existing Task_Comm service and starts RX DMA only after `app_rtos_init()` succeeds. Replace the generated USART2, DMA1 Stream5/6 and TIM3 IRQ bodies with the hooks in `firmware/hal_bsp/rs485/README.md`; keep the Modbus master silent until the scheduler is running. Do not call the placeholder `MX_FREERTOS_Init()` when using the application-owned static task setup.
 
 ## Board and analog safety
 
@@ -30,3 +30,14 @@ The generated CubeMX default task is a temporary static placeholder. Before W1 i
 - HIL ADC is PC0 / ADC1_IN10 by explicit user approval; verify the analog wire and clamp network before connecting the 4–20mA loop.
 - PD7 RS485_DE is initialized low in the IOC. Verify the actual SP3485 DE and /RE polarity before connecting the module.
 - Do not connect the 24V motor supply during initial MCU / RS485 bring-up. Never hot-plug the motor.
+
+## RS485 LL driver
+
+The W1 branch now contains:
+
+- `hal_bsp/rs485/rs485_ll.c/.h`: portable receive timing / TX direction state machine.
+- `hal_bsp/rs485/rs485_ll_stm32_port.c/.h`: STM32F4 LL + DMA register adapter for USART2, DMA1 Stream5/6, TIM3 and PD7.
+- `app/app_rs485_modbus.c/.h`: startup wrapper connecting the LL TX adapter to Task_Comm.
+- `tests/test_rs485_ll.c`: deterministic DMA / TIM / USART mocks covering t1.5, t3.5, recovery, TX ownership and USART TC direction release.
+
+See [RS485 integration and bring-up guide](hal_bsp/rs485/README.md) for IRQ hooks and startup order. The 12 host mock cases do not replace CubeIDE target compilation or logic-analyzer evidence.
