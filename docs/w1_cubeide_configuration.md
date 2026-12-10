@@ -37,11 +37,11 @@ if the marking or oscillator circuit differs, stop and recalculate.
 | SYS | Debug = Serial Wire | Pending CubeIDE generation |
 | HAL timebase | TIM7; SysTick reserved for FreeRTOS | Pending CubeIDE generation |
 | USART2 | LL driver; **115200 bit/s, 8N1 frozen W1 compatibility profile**; PA2 TX, PA3 RX (alternate USART2 mapping; board docs list PD5/PD6 as the default board UART2 route) | Pending header continuity check |
-| USART2 RX DMA | DMA1 Stream 5, Channel 4, circular mode | Pending CubeIDE generation |
+| USART2 RX DMA | DMA1 Stream 5, Channel 4, circular mode, NDTR=2; HT/TC alternate once per byte, priority 6 | Pending CubeIDE generation |
 | USART2 TX DMA | DMA1 Stream 6, Channel 4, normal mode | Pending CubeIDE generation |
 | RS485 direction | PD7 GPIO output for DE/RE | Pending module polarity / board check |
-| RTU gap timer | TIM3 one-pulse; 1MHz counter, t1.5 = 750 counts and t3.5 = 1750 counts at 115200 bit/s | Requires confirmed APB1 timer clock and measured ISR ordering |
-| USART2 / DMA / TIM3 IRQ | Priority 6 | Must be FreeRTOS syscall-safe |
+| RTU gap timer | TIM3 one-pulse; 1MHz counter, 1750µs t3.5 + 125µs boundary guard; byte-completion interval minus 87µs character time is checked against t1.5/t3.5 | Requires confirmed APB1 timer clock and measured DMA ISR latency |
+| USART2 / DMA1 Stream5 / Stream6 / TIM3 IRQ | Priority 6 | Must be FreeRTOS syscall-safe; Stream5 receives one interrupt per byte |
 | FreeRTOS | CMSIS_V2 interface | Pending CubeIDE middleware generation |
 | HIL ADC | PC0 / ADC1_IN10; ADC1, TIM2_TRGO 1kHz rising edge, DMA2 Stream0 circular; PA0 reserved for board key | User-approved; included in firmware.ioc; physical signal continuity pending |
 
@@ -102,16 +102,21 @@ The W1 branch now contains `firmware/app/rtos_app.c/.h`:
 
 For the W1 115200 bit/s profile, use t1.5 = 750 µs and t3.5 = 1750 µs
 ([Modbus serial-line guide, §2.5.1.1](https://www.modbus.org/file/secure/modbusoverseriallegacy.pdf#page=13)).
-Measure silence from the end of the last character to the start of the
-next, not between DMA callbacks. The LL adapter must detect resumption
-even within a DMA chunk; IDLE is a DMA service event, not a frame boundary.
-While idle, crossing 750 µs alone is not grounds to discard a candidate.
-When RX resumes after >750 µs but <1750 µs, report the interval with
-`app_rtos_rx_interchar_gap_from_isr()` before appending resumed bytes.
-The collector drops the entire candidate until a fresh 1750 µs gap,
-without flushing already queued frames. At >=1750 µs finish the preceding
-candidate before appending the new one. Serialize producer calls; prevent
-an old timer event from closing the newly started candidate.
+USART2 RX DMA uses a two-byte circular buffer (NDTR=2): half-transfer and
+transfer-complete flags alternate once per byte. The priority-6 DMA ISR
+copies each byte into the RTU collector and reads the 1 MHz TIM3 counter.
+Subtract the rounded 87 µs 8N1 character time from the interval between
+successive DMA service events to estimate inter-character silence. A gap
+>750 µs and <1750 µs invalidates the whole candidate until t3.5; at >=1750 µs
+finish the preceding candidate before appending the new byte. If both DMA
+flags are pending together, byte timing is lost: discard the candidate and
+restart the receiver DMA. TIM3 waits 1750 µs, then a 125 µs guard, before
+publishing a candidate; this permits a byte completing near the t3.5 edge to
+be classified first. The guard delays an otherwise idle frame by at most
+125 µs. ISR-entry latency affects the measured gap, so record worst-case
+latency and CPU load on the target board. All RX producer calls are serialized
+by the NVIC priority-6 ISR ordering; no FreeRTOS API is called from DMA RX
+or TIM3 before the t3.5 callback notifies Task_Comm.
 
 Host tests exercise the decision and discard/recovery. Real TIM3/DMA/USART
 ordering and the silence measurement still need the LL implementation and
@@ -151,7 +156,7 @@ Neither the retry cutoff nor host mocks establish an end-to-end response deadlin
 3. Confirm `FreeRTOSConfig.h` has static allocation enabled, stack overflow checking level 2, malloc-failure hook, and `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY = 5`.
 4. Build the generated CubeIDE project and record the actual GNU Make / ARM GCC command from the Console. CubeMX generation and target build have not been executed in the remote authoring environment.
 5. Download / debug with ST-Link; read DEV_ID 0x413, verify the actual clock and BOR Level 3.
-6. Complete the USART2 LL driver: circular RX DMA + IDLE, TIM3 t3.5, RS485 DE / TX DMA / USART TC direction control.
+6. Complete the USART2 LL driver: two-byte circular RX DMA with HT/TC per-byte interrupts, TIM3 t1.5/t3.5 timing and guard, RS485 DE / TX DMA / USART TC direction control.
 7. Connect the portable RTU receiver and SP service to Task_Comm / Task_Control; replace the CubeMX placeholder task with the approved static application task startup. Keep the motor driver and RS485 transmitter disabled and the RX/timer IRQs inactive during initialization. After `osKernelInitialize()`, require successful `app_rtos_init()` before calling `osKernelStart()` or enabling the adapter. A false return is a boot error; call `Error_Handler()` and do not start the scheduler. A resource creation failure during initialization stops boot directly; do not retry a partial initialization without resetting.
 8. Capture TX / RX / DE waveforms and run Modbus Poll / QModMaster tests.
 
