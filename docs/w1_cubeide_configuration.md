@@ -50,7 +50,7 @@ if the marking or oscillator circuit differs, stop and recalculate.
 
 - Serial format: **115200 bit/s, 8 data bits, no parity, 1 stop bit (8N1)**; slave address 1. This is an intentional compatibility profile. Do not describe it as strict no-parity 11-bit Modbus framing; 8N2 is the no-parity 11-bit alternative and 8E1 is the even-parity alternative.
 - Modbus Poll / QModMaster initial settings: 115200 8N1, slave ID 1, response timeout **200ms**, and at least **2ms** silent interval between requests.
-- W1 timing: fixed t1.5 = 750µs and t3.5 = 1750µs. Do not infer a frame boundary from a DMA callback or USART IDLE alone; validate resumed RX activity against the timer and DMA position.
+- W1 timing: fixed t1.5 = 750µs and t3.5 = 1750µs. DMA1 Stream5 uses a two-byte circular buffer; HT/TC alternate once per byte. The priority-6 DMA ISR timestamps byte completion with TIM3 at 1MHz and subtracts 87µs (10 bits at 115200 8N1) to estimate inter-character silence. TIM3 adds a 125µs guard after the 1750µs threshold before publishing a no-data frame. ISR latency jitter and CPU load require target measurement.
 - Slave response rules: no response for CRC errors, other slave addresses or broadcasts; send exception responses for valid addressed requests with invalid function / address / value; send one response for each valid unicast request.
 - A TX start refusal may be retried at most three times, one FreeRTOS tick apart, within three ticks. Once the adapter accepts and copies a response, do not retry it. DMA transfer-complete must be followed by USART TC before PD7 is driven low.
 - If a master read times out, retry once. If an SP write times out, read SP back with FC03 before deciding whether to resend. The 200ms timeout is an initial bench setting and must be reviewed against captured response latency.
@@ -88,11 +88,13 @@ if the marking or oscillator circuit differs, stop and recalculate.
 
 ## 6. Current application scaffold
 
-The W1 branch now contains `firmware/app/rtos_app.c/.h`:
+The W1 branch now contains `firmware/app/rtos_app.c/.h` and the RS485 LL integration:
 - Four CMSIS_V2 tasks with static TCBs and stacks.
 - A static SP message queue (initial depth 4; pending review).
 - Task_Comm owns the Modbus service and publishes accepted SP updates to Task_Control.
-- RX append, inter-character timing and TIM3 t3.5 ISR entry points feed the portable RTU receiver. Only a candidate completed at t3.5 notifies Task_Comm.
+- `firmware/hal_bsp/rs485/rs485_ll.c/.h` implements the portable RX timing / TX direction state machine; `rs485_ll_stm32_port.c/.h` binds USART2, DMA1 Stream5/6, TIM3 and PD7 through STM32F4 LL / registers.
+- `firmware/app/app_rs485_modbus.c/.h` binds `rs485_ll_tx_start()` to the existing Task_Comm service and starts RX only after `app_rtos_init()` succeeds.
+- RX DMA HT/TC events deliver one byte at a time; TIM3 and the RTU receiver implement t1.5 discard, t3.5 completion and recovery. Only a candidate completed at t3.5 notifies Task_Comm.
 - Task_Comm wraps the bounded frame copy/slot-release operation in a short `taskENTER_CRITICAL()` section so priority-6 producer ISRs cannot interleave with SPSC queue metadata updates; protocol parsing and TX startup remain outside the critical section.
 - Task heartbeats are present; watchdog supervision is not implemented in W1.
 - Initial stack allocations: Control 512, Comm 512, Storage 384, Monitor 256 StackType_t words. These are provisional until target high-water marks are measured.
@@ -118,10 +120,7 @@ latency and CPU load on the target board. All RX producer calls are serialized
 by the NVIC priority-6 ISR ordering; no FreeRTOS API is called from DMA RX
 or TIM3 before the t3.5 callback notifies Task_Comm.
 
-Host tests exercise the decision and discard/recovery. Real TIM3/DMA/USART
-ordering and the silence measurement still need the LL implementation and
-a board capture. Check continuous RX, idle through t1.5 with no more bytes,
-resumption between t1.5 and t3.5, and a valid following frame after t3.5.
+Host tests now exercise the decision boundaries, overrun / UART-error recovery, TX busy refusal, stable response ownership and DE release only after USART TC. The target register adapter has only been syntax-checked against API-shape stubs; CubeMX generation, ARM target compilation and real TIM3/DMA/USART ordering remain unverified. Capture continuous RX, gaps at 750/751µs and 1749/1750µs, a valid following frame, and worst-case DMA ISR latency with the stepper interrupt active.
 
 ### TX adapter contract and pending board checks
 
@@ -156,9 +155,9 @@ Neither the retry cutoff nor host mocks establish an end-to-end response deadlin
 3. Confirm `FreeRTOSConfig.h` has static allocation enabled, stack overflow checking level 2, malloc-failure hook, and `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY = 5`.
 4. Build the generated CubeIDE project and record the actual GNU Make / ARM GCC command from the Console. CubeMX generation and target build have not been executed in the remote authoring environment.
 5. Download / debug with ST-Link; read DEV_ID 0x413, verify the actual clock and BOR Level 3.
-6. Complete the USART2 LL driver: two-byte circular RX DMA with HT/TC per-byte interrupts, TIM3 t1.5/t3.5 timing and guard, RS485 DE / TX DMA / USART TC direction control.
-7. Connect the portable RTU receiver and SP service to Task_Comm / Task_Control; replace the CubeMX placeholder task with the approved static application task startup. Keep the motor driver and RS485 transmitter disabled and the RX/timer IRQs inactive during initialization. After `osKernelInitialize()`, require successful `app_rtos_init()` before calling `osKernelStart()` or enabling the adapter. A false return is a boot error; call `Error_Handler()` and do not start the scheduler. A resource creation failure during initialization stops boot directly; do not retry a partial initialization without resetting.
-8. Capture TX / RX / DE waveforms and run Modbus Poll / QModMaster tests.
+6. The RS485 LL driver source is now present under `firmware/hal_bsp/rs485/`; after generation, compile it against the real STM32CubeF4 headers and inspect all DMA / USART / TIM3 register settings.
+7. Replace the CubeMX placeholder task with the application-owned static task startup. After `MX_GPIO_Init()`, `MX_DMA_Init()`, `MX_USART2_UART_Init()`, `MX_TIM3_Init()` and `osKernelInitialize()`, call `app_rs485_modbus_init(1U, 0U, true)` before `osKernelStart()`. It binds the driver TX adapter, calls `app_rtos_init()` and starts RX DMA. If it returns false, call `Error_Handler()` and do not start the scheduler. A resource creation failure during RTOS initialization is fail-stop and requires reset. Keep the Modbus master silent until the scheduler is running.
+8. In the generated `stm32f4xx_it.c`, route DMA1 Stream5/6, USART2 and TIM3 vector bodies to the hooks in `firmware/hal_bsp/rs485/README.md`; do not define duplicate IRQ vectors. Capture TX / RX / DE waveforms and run Modbus Poll / QModMaster tests.
 
 Do not mark W1 complete until the CubeIDE build, ST-Link download and real
 TX/RX/DE waveform evidence are recorded.
