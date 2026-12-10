@@ -190,9 +190,9 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 - FreeRTOS 初始任务栈分配暂为 Control 512、Comm 512、Storage 384、Monitor 256 个 StackType_t 单位；必须在目标板运行后测量 high-water mark，再按实测调整，当前不是已验收值。
 - 设计基线：规范 v1.0.2 已登记用户确认的故障处置。急停回路断线、堵转和驱动故障立即停 STEP、关驱动并锁存。4–20mA 传感器故障默认保持当前阀位，符合 §2.4 的全部条件才允许按位置闭环移动到所配置的工艺安全开度。
 - 硬件待确认：开发板型号和 PCB V1.0 已由用户确认；立创官方资料确认天空星青春版 HSE 8MHz、LSE 未贴装、PA0 用户按键、PB2 板载 LED、PD3 TF 检测、PA11/PA12 USB、PA13/PA14 SWD、TF 使用 SDIO、板载 SPI Flash 未贴装、无板载 Ethernet PHY。HIL ADC 引脚变更已由用户确认并写入规范 v1.0.3：PC0 / ADC1_IN10；PA0 保留按键。HSE 晶振丝印、排针实际焊接状态、PC0 模拟信号连通性、其他引脚连通性及 ST-Link DEV_ID 仍待实物确认。其余 TMC2209 模块型号及 EN 电阻、编码器型号、V/I 模块量程与 0V 输入时输出电流、CAN 收发器型号与供电仍待确认。
-- 当前硬件文档：`docs/01_hardware_map.md` 已登记天空星青春版 PCB V1.0、板载资源及用户批准的 PC0 / ADC1_IN10 分配；`docs/w1_cubeide_configuration.md` 已更新 CubeIDE 工程配置与 ADC 方案。`firmware/firmware.ioc`、`.project`、`.cproject` 和链接脚本将作为本分支 W1 工程交付；CubeMX 生成的 HAL/CMSIS/FreeRTOS 源码仍待本机 CubeIDE 生成。BOR、实测引脚连通性、电气连接、晶振丝印及排针焊接状态仍待实测。
+- 当前硬件文档：`docs/01_hardware_map.md` 已登记天空星青春版 PCB V1.0、板载资源及用户批准的 PC0 / ADC1_IN10 分配；`docs/w1_cubeide_configuration.md` 已更新 CubeIDE 工程配置与 ADC 方案。`firmware/firmware.ioc`、`.project`、`.cproject` 和链接脚本已加入本分支；CubeMX 生成的 HAL/CMSIS/FreeRTOS 源码仍待本机 CubeIDE 生成。BOR、实测引脚连通性、电气连接、晶振丝印及排针焊接状态仍待实测。
 - 下一步（仍按 W1 整周交付）：在本机 STM32CubeIDE 1.19.0 打开 `firmware/firmware.ioc` 并执行 CubeMX 代码生成；检查生成差异和 FreeRTOS 静态配置；执行真实 CubeIDE 编译、ST-Link 下载与时钟/BOR 核验；随后完成 USART2 + DMA + IDLE、TIM3 t3.5、RS485 DE/DMA/TC LL 驱动，将 RTU 接收器和 SP 服务接入 Task_Comm/Task_Control，最后抓取 TX/RX/DE 波形。
-- 当前配置门槛：板卡身份与 HSE 名义频率已确认，ADC 方案 A 已获用户批准并写入 v1.0.3；`.ioc` 与 CubeIDE 元数据骨架即将提交。当前阻塞转为本机 CubeIDE 1.19.0 的 CubeMX 代码生成与实际固件构建，以及实物晶振丝印、排针焊接、BOR、ST-Link 下载、TX/RX/DE 波形和硬件测试。远端环境没有 CubeIDE / ARM GNU 工具链，不能代替本机完成这些验证。
+- 当前配置门槛：板卡身份与 HSE 名义频率已确认，ADC 方案 A 已获用户批准并写入 v1.0.3；`.ioc` 与 CubeIDE 元数据骨架已提交。当前阻塞转为本机 CubeIDE 1.19.0 的 CubeMX 代码生成与实际固件构建，以及实物晶振丝印、排针焊接、BOR、ST-Link 下载、TX/RX/DE 波形和硬件测试。远端环境没有 CubeIDE / ARM GNU 工具链，不能代替本机完成这些验证。
 - 自检：最新 W1 分支 Push CI（运行 `48452400927`）通过；已审查新增模块的内存边界、三帧队列满/溢出恢复、SP 授权、广播静默、FC10 越界、队列发布失败、静态 RTOS 对象和 ISR/任务边界；新增 Task_Comm 短临界区保护队列复制/释放。实际 CubeIDE 固件编译、FreeRTOS 目标 ABI 验证、ST-Link 下载、BOR 截图、RS485 波形和整机硬件验证尚未执行。
 
 ## 10. 会话收尾清单
