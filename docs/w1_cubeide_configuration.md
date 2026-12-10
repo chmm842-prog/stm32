@@ -36,14 +36,24 @@ if the marking or oscillator circuit differs, stop and recalculate.
 |---|---|---|
 | SYS | Debug = Serial Wire | Pending CubeIDE generation |
 | HAL timebase | TIM7; SysTick reserved for FreeRTOS | Pending CubeIDE generation |
-| USART2 | LL driver; 115200 bit/s default, 8N1 default; PA2 TX, PA3 RX (alternate USART2 mapping; board docs list PD5/PD6 as the default board UART2 route) | Pending header continuity check |
+| USART2 | LL driver; **115200 bit/s, 8N1 frozen W1 compatibility profile**; PA2 TX, PA3 RX (alternate USART2 mapping; board docs list PD5/PD6 as the default board UART2 route) | Pending header continuity check |
 | USART2 RX DMA | DMA1 Stream 5, Channel 4, circular mode | Pending CubeIDE generation |
 | USART2 TX DMA | DMA1 Stream 6, Channel 4, normal mode | Pending CubeIDE generation |
 | RS485 direction | PD7 GPIO output for DE/RE | Pending module polarity / board check |
-| RTU gap timer | TIM3 one-pulse; design target 1MHz counter and 1750 counts at 115200 bit/s | Requires confirmed APB1 timer clock |
+| RTU gap timer | TIM3 one-pulse; 1MHz counter, t1.5 = 750 counts and t3.5 = 1750 counts at 115200 bit/s | Requires confirmed APB1 timer clock and measured ISR ordering |
 | USART2 / DMA / TIM3 IRQ | Priority 6 | Must be FreeRTOS syscall-safe |
 | FreeRTOS | CMSIS_V2 interface | Pending CubeIDE middleware generation |
 | HIL ADC | PC0 / ADC1_IN10; ADC1, TIM2_TRGO 1kHz rising edge, DMA2 Stream0 circular; PA0 reserved for board key | User-approved; included in firmware.ioc; physical signal continuity pending |
+
+
+## 3.1 Frozen Modbus bench profile
+
+- Serial format: **115200 bit/s, 8 data bits, no parity, 1 stop bit (8N1)**; slave address 1. This is an intentional compatibility profile. Do not describe it as strict no-parity 11-bit Modbus framing; 8N2 is the no-parity 11-bit alternative and 8E1 is the even-parity alternative.
+- Modbus Poll / QModMaster initial settings: 115200 8N1, slave ID 1, response timeout **200ms**, and at least **2ms** silent interval between requests.
+- W1 timing: fixed t1.5 = 750µs and t3.5 = 1750µs. Do not infer a frame boundary from a DMA callback or USART IDLE alone; validate resumed RX activity against the timer and DMA position.
+- Slave response rules: no response for CRC errors, other slave addresses or broadcasts; send exception responses for valid addressed requests with invalid function / address / value; send one response for each valid unicast request.
+- A TX start refusal may be retried at most three times, one FreeRTOS tick apart, within three ticks. Once the adapter accepts and copies a response, do not retry it. DMA transfer-complete must be followed by USART TC before PD7 is driven low.
+- If a master read times out, retry once. If an SP write times out, read SP back with FC03 before deciding whether to resend. The 200ms timeout is an initial bench setting and must be reviewed against captured response latency.
 
 ## 4. Board-specific pin reservations
 
