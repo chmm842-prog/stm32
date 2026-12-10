@@ -23,7 +23,7 @@ cmake --build build/host
 ctest --test-dir build/host --output-on-failure
 ```
 
-The W1 branch adds RTU receive-queue and communication-service tests, a CMSIS_V2 API-shape compile check, and 12 RS485 driver mock cases covering t1.5 / t3.5 boundaries, error recovery, TX ownership, and USART TC / DE sequencing. The final branch CI result and aggregate assertion count must be checked against the latest Actions run; the STM32 register adapter is not compiled against real CubeIDE headers in host CI.
+The W1 branch adds RTU receive-queue and communication-service tests, a CMSIS_V2 API-shape compile check, and 13 RS485 driver mock cases covering t1.5 / t3.5 boundaries, error recovery, TX ownership, and USART TC / DE sequencing. The final branch CI result and aggregate assertion count must be checked against the latest Actions run; the STM32 register adapter is not compiled against real CubeIDE headers in host CI.
 
 ## Firmware
 
