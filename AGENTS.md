@@ -182,7 +182,7 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 
 - 更新日期：2026-12-10
 - 阶段：W1 按整周交付模式开发。Modbus 主机侧基础已合并到 main；用户已确认嘉立创·天空星 STM32F407VET6 青春版 PCB V1.0，并于 2026-12-10 批准 HIL ADC 使用 PC0 / ADC1_IN10。设计基线已升级至 v1.0.5；CubeIDE `.ioc` / `.cproject` 已纳入 DMA1 Stream5 IRQ 和 RS485 源码目录；RS485 LL 驱动及主机 Mock 测试源码已添加，但 CubeMX 生成、真实 ARM 目标编译、下载调试和实物验收尚未完成。
-- main 基线：`29a8881`（PR #5 合并后）。当前 W1 分支 `feat/w1-firmware-integration` 已包含文档基线 v1.0.5、RS485 LL 驱动、Task_Comm 适配器和 Mock 测试；RS485 驱动代码 head 为 `8633229`，最新文档 head 为 `5f57de2`；已建立 Draft PR #6（待用户审阅），尚未完成 CubeIDE 目标构建和实板验收。
+- main 基线：`29a8881`（PR #5 合并后）。当前 W1 分支 `feat/w1-firmware-integration` 已包含文档基线 v1.0.5、RS485 LL 驱动、Task_Comm 适配器和 Mock 测试；RS485 驱动与测试最新 head 为 `2e74891`；已建立 Draft PR #6（待用户审阅），尚未完成 CubeIDE 目标构建和实板验收。
 - 已合并的主机基础：CMake / Unity v2.6.1 主机测试骨架及 CI；Modbus RTU CRC16、FC01/03/04/05/06/10 请求解析、正常响应、异常响应、通用 RAM 寄存器访问。首个正式寄存器为 Holding Register `0x0000`（SP，0.01%，范围 0–10000），FC03 可读，FC06/FC10 仅在应用授权下允许单播写入，仅 RAM 保存，广播不能修改 SP；其他设备寄存器地址继续待评审。
 - 当前 W1 分支新增：`firmware/protocol/modbus_rtu_rx.c/.h` 提供 256 字节 ADU 上限、t3.5 完帧接口和三槽 SPSC 帧队列；`firmware/app/mb_comm_service.c/.h` 提供 Task_Comm 独占 SP 快照服务和非阻塞 Task_Control 发布回调；`firmware/app/rtos_app.c/.h` 创建四个静态 CMSIS_V2 任务、静态 SP 队列、心跳和 RX 事件通知。Task_Comm 用短临界区包围接收队列的复制/释放，保护优先级 6 ISR 生产者与任务消费者共享的元数据；协议处理与发送位于临界区外。新增 RTOS/CMSIS API mock 编译检查。
 - 测试：主机测试 69 项（原 60 项 + 9 项通信任务测试），CTest 6 组。基线 `6816d59` 的 [Push CI](https://github.com/chmm842-prog/stm32/actions/runs/48467841480) 已通过，后续提交以 [Actions](https://github.com/chmm842-prog/stm32/actions) 对应 SHA 为准。CMSIS mock 仅用于主机自检。
