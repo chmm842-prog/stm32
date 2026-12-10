@@ -2,7 +2,7 @@
 
 1. 读本文件，重点看 §9「当前状态」。
 
-2. 读 `docs/00_system_design_spec.md`（设计基线 v1.0.2，故障处置修订版）。
+2. 读 `docs/00_system_design_spec.md`（当前设计基线 v1.0.6，含 W1 Modbus 参数与 RS485 单次守护定时判帧方案）。
 
 3. 看进度：`git log --oneline -20`、`git tag`、`git status`。
 
@@ -66,7 +66,7 @@ STM32F407VET6 + FreeRTOS 的阀门 / 流量闭环测控原型：真实步进电�
 
 ## 4. 环境与命令
 
-- 硬件：STM32F407VET6 开发板（型号待填）、ST-Link、TMC2209 + 42 双出轴步进 + 24V 电源、AS5047P 或 MT6816、SP3485、TJA1050 + USB-CAN、V/I 模块 + 150Ω 采样电阻、W25Q64、双常闭急停、光电限位、逻辑分析仪、USB-TTL、掉电测试副板。
+- 硬件：嘉立创·天空星 STM32F407VET6 青春版核心板，PCB V1.0（型号与版本由用户确认）；名义 HSE 8MHz、LSE 未贴装、Type-C USB、TF 卡座、板载 LED PB2、用户按键 PA0；用户确认无板载 Ethernet PHY，青春版板载 SPI Flash 未贴装。官方资料注明 2×40P 外扩排针和 2×5P 调试排针默认未焊接，实际焊接状态待目视确认。另有 ST-Link、TMC2209 + 42 双出轴步进 + 24V 电源、AS5047P 或 MT6816、SP3485、TJA1050 + USB-CAN、V/I 模块 + 150Ω 采样电阻、外接 W25Q64、双常闭急停、光电限位、逻辑分析仪、USB-TTL、掉电测试副板。
 
 - 工具：STM32CubeIDE 1.19.0（内置 CubeMX；固件使用 IDE 管理的 GNU Make 构建）+ STM32CubeProgrammer；主机测试使用 GCC + CMake + Ninja + Unity；另有 PulseView、VOFA+、Modbus Poll / QModMaster、Python（pyserial、pymodbus）。详见规范 §6。
 
@@ -181,16 +181,19 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 ## 9. 当前状态（每次会话结束前更新这一节）
 
 - 更新日期：2026-12-10
-- 阶段：W1 主机侧 Modbus 基础已完成并合并；W1 的 STM32 固件工程、板级 bring-up 和 RS485 实物验收尚未完成。
-- 已完成：设计规范 v1.0.2；GitHub 仓库与协作规则；CMake / Unity v2.6.1 主机测试骨架及 CI；Modbus RTU CRC16、FC01/03/04/05/06/10 请求解析、正常响应、异常响应、通用 RAM 寄存器访问。首个正式寄存器为 Holding Register `0x0000`（SP，0.01%，范围 0–10000），FC03 可读，FC06/FC10 仅在应用授权下允许单播写入，仅 RAM 保存，广播不能修改 SP；其他设备寄存器地址继续待评审。
-- 测试基线：解析/异常 15 项、正常响应 13 项、寄存器访问 14 项，共 42 项 Unity 用例，3 个 CTest 目标。PR #4 的 Push CI 和 PR CI 均通过；合并到 main 后，main 提交 `9c2b16f` 的 Push CI（运行 ID `48440631235`）也已通过。上述均为主机侧验证，不代表 STM32 固件或实物验证通过。
-- Git 状态：PR #4 已合并到 `main`，合并提交 `9c2b16f`；功能提交 `f023147` 已进入主分支。下一阶段应从最新 `main` 创建独立周任务分支，不要继续把已合并的旧功能分支当作开发基线。
-- 设计基线：规范 v1.0.2 已登记用户确认的故障处置。急停回路断线、堵转和驱动故障立即停 STEP、关驱动并锁存。4–20mA 传感器故障默认保持当前阀位，符合 §2.4 的全部条件才允许按位置闭环移动到所配置的工艺安全开度。
-- 待确认硬件：开发板具体型号与原理图、TMC2209 模块型号及 EN 电阻、编码器型号、V/I 模块量程与 0V 输入时输出电流、CAN 收发器型号与供电；硬件全部到货情况以用户现场核对为准。
-- 下一步（按周批量交付，不再拆成大量零散回合）：先完成开发板/模块型号和引脚核对；建立并验证 STM32CubeIDE 1.19.0 固件工程；完成 BOR Level 3 配置与真实截图记录；实现 USART2 + DMA + IDLE、t3.5 判帧、RS485 DE/TC 方向控制和 Task_Comm 集成；明确 SP RAM 快照所有权及向 Task_Control 发布的线程安全机制。输入寄存器地址和编码先评审再冻结。
-- 阻塞：固件工程和板级驱动依赖实际开发板型号、原理图及模块接口核对。任何硬件测量、波形和实测结论仍待用户提供真实证据。
-- 本次已完成：Modbus 主机侧基础代码经 PR #4 合并进入 main；按用户确认的 SP 方案实现 RAM 访问和单播写入授权。
-- 自检：GitHub Actions 的主机侧 GCC/CMake/Unity 测试通过，42/42 Unity 用例、CTest 3/3；本地 Clang 严格交叉编译、静态分析及 RISC-V 仿真结果按原开发记录保留。STM32 固件编译、ST-Link 下载、BOR 实测、RS485 波形和整机硬件验证尚未完成。
+- 阶段：W1 按整周交付模式开发。Modbus 主机侧基础已合并到 main；用户已确认嘉立创·天空星 STM32F407VET6 青春版 PCB V1.0，并于 2026-12-10 批准 HIL ADC 使用 PC0 / ADC1_IN10。设计基线已升级至 v1.0.6；CubeIDE `.ioc` / `.cproject` 已纳入 DMA1 Stream5 IRQ 和 RS485 源码目录；RS485 LL 驱动及主机 Mock 测试源码已添加，但 CubeMX 生成、真实 ARM 目标编译、下载调试和实物验收尚未完成。
+- main 基线：`29a8881`（PR #5 合并后）。当前 W1 分支 `feat/w1-firmware-integration` 已包含文档基线 v1.0.6、RS485 LL 驱动、Task_Comm 适配器和 Mock 测试；RS485 / CubeMX 配置代码 head 为 `b8c815c`，最新文档 head 为 `eefbccd`；已建立 Draft PR #6（待用户审阅），尚未完成 CubeIDE 目标构建和实板验收。
+- 已合并的主机基础：CMake / Unity v2.6.1 主机测试骨架及 CI；Modbus RTU CRC16、FC01/03/04/05/06/10 请求解析、正常响应、异常响应、通用 RAM 寄存器访问。首个正式寄存器为 Holding Register `0x0000`（SP，0.01%，范围 0–10000），FC03 可读，FC06/FC10 仅在应用授权下允许单播写入，仅 RAM 保存，广播不能修改 SP；其他设备寄存器地址继续待评审。
+- 当前 W1 分支新增：`firmware/protocol/modbus_rtu_rx.c/.h` 提供 256 字节 ADU 上限、t3.5 完帧接口和三槽 SPSC 帧队列；`firmware/app/mb_comm_service.c/.h` 提供 Task_Comm 独占 SP 快照服务和非阻塞 Task_Control 发布回调；`firmware/app/rtos_app.c/.h` 创建四个静态 CMSIS_V2 任务、静态 SP 队列、心跳和 RX 事件通知。Task_Comm 用短临界区包围接收队列的复制/释放，保护优先级 6 ISR 生产者与任务消费者共享的元数据；协议处理与发送位于临界区外。新增 RTOS/CMSIS API mock 编译检查。
+- 测试：主机测试 69 项（原 60 项 + 9 项通信任务测试），CTest 6 组。基线 `6816d59` 的 [Push CI](https://github.com/chmm842-prog/stm32/actions/runs/48467841480) 已通过，后续提交以 [Actions](https://github.com/chmm842-prog/stm32/actions) 对应 SHA 为准。CMSIS mock 仅用于主机自检。
+- 待评审的实现策略：SP 发布回调若无法将新设定值放入 Task_Control 队列，则本次 Modbus 写不更新服务快照且不发送响应；RTU 接收队列满时丢弃当前整帧直到 t3.5 后恢复；SP 队列深度暂定 4。以上过载策略和队列深度需在周交付 PR 合并前向用户说明并确认。主机收帧器已补 115200 场景下 t1.5 帧内间隔判废和 t3.5 恢复；RS485 LL 源码现已加入：DMA1 Stream5 双字节循环缓冲、HT/TC 逐字节中断、TIM3 1MHz 单次 1875µs 定时，DMA ISR 读取连续计数器区分 1749/1750µs t3.5 边界（125µs guard），DMA1 Stream6 TX、USART TC 释放 PD7。逐字节 DMA 约 11520 次/秒，DMA ISR 入口抖动和 CPU 负载仍待实板测量；两个 RX DMA 标志同时挂起时丢弃候选帧并恢复。
+- FreeRTOS 初始任务栈分配暂为 Control 512、Comm 512、Storage 384、Monitor 256 个 StackType_t 单位；必须在目标板运行后测量 high-water mark，再按实测调整，当前不是已验收值。
+- 设计基线：规范 v1.0.6 已包含 v1.0.5 的 RS485 单次 1875µs 定时修正和 v1.0.4 冻结的 115200 8N1 / 200ms 初始主站超时 / 响应规则，并登记天空星青春版硬件平台、HIL ADC PC0 / ADC1_IN10 和 RS485 字符级 DMA 判帧实现基线。急停回路断线、堵转和驱动故障立即停 STEP、关驱动并锁存。4–20mA 传感器故障默认保持当前阀位，符合 §2.4 的全部条件才允许按位置闭环移动到所配置的工艺安全开度。
+- 硬件待确认：开发板型号和 PCB V1.0 已由用户确认；立创官方资料确认天空星青春版 HSE 8MHz、LSE 未贴装、PA0 用户按键、PB2 板载 LED、PD3 TF 检测、PA11/PA12 USB、PA13/PA14 SWD、TF 使用 SDIO、板载 SPI Flash 未贴装、无板载 Ethernet PHY。HIL ADC 引脚变更已由用户确认并写入规范 v1.0.3：PC0 / ADC1_IN10；PA0 保留按键。HSE 晶振丝印、排针实际焊接状态、PC0 模拟信号连通性、其他引脚连通性及 ST-Link DEV_ID 仍待实物确认。其余 TMC2209 模块型号及 EN 电阻、编码器型号、V/I 模块量程与 0V 输入时输出电流、CAN 收发器型号与供电仍待确认。
+- 当前硬件文档：`docs/01_hardware_map.md` 已登记天空星青春版 PCB V1.0、板载资源及用户批准的 PC0 / ADC1_IN10 分配；`docs/w1_cubeide_configuration.md` 已更新 CubeIDE、RS485 DMA / TIM3 和启动集成配置。`firmware/firmware.ioc`、`.project`、`.cproject` 和链接脚本已加入本分支；`.cproject` 已将 `hal_bsp/` 纳入源文件并添加 `hal_bsp/rs485` include path；`.ioc` 已启用 DMA1 Stream5 IRQ。CubeMX 生成的 HAL/CMSIS/FreeRTOS 源码仍待本机 CubeIDE 生成。BOR、实测引脚连通性、电气连接、晶振丝印及排针焊接状态仍待实测。
+- 下一步（仍按 W1 整周交付）：在本机 STM32CubeIDE 1.19.0 打开 `firmware/firmware.ioc` 并生成代码；检查 `stm32f4xx_it.c` 中 DMA1 Stream5/6、USART2、TIM3 IRQ hooks；真实 ARM GCC 编译 / 链接；ST-Link 下载与时钟/BOR 核验；再用逻辑分析仪测 t1.5/t3.5、DMA ISR 延迟、TX/RX/DE 以及 USART TC 后释放 DE，并用 Modbus Poll / QModMaster 实测。
+- 当前配置门槛：本机已有 CubeIDE 1.19.0。原 `.ioc` 导入报告 ADC1 DMA 未绑定、SYS.Debug 和 USART2 参数无效。现已调整映射和枚举，启用 TIM3 OPM、选择 USART2 LL。修订后仅做离线核对，仍需完整导入、生成并检查实际代码。需先准备 STM32Cube FW_F4 V1.28.3，核实 ARM GCC 可启动。
+- 本次自检：有条件通过。RS485 portable core 通过 GCC C99 `-Wall -Wextra -Wpedantic -Werror -Wdouble-promotion`、`-fanalyzer` 和 ASan/UBSan；15 个 RS485 Mock 用例通过，独立本地 CMake / CTest 1/1 通过。STM32F4 register adapter 仅用 API-shape mock 做语法编译，不等于真实 CubeIDE / STM32CubeF4 目标编译。GitHub Actions run `48576835194`（最新 branch head `eefbccd`）成功，CTest 12/12；RS485 / CubeMX 配置代码 head `b8c815c` 的 run `48576126014` 也成功。Draft PR #6 已建立，尚未合并。CubeMX 生成、真实 ARM GCC 目标编译、下载和实板波形仍待验证。
 
 ## 10. 会话收尾清单
 
@@ -220,4 +223,4 @@ feat(modbus): 实现 FC03/FC06 与异常码 02/03
 | 芯片与 Flash | DEV_ID 0x413；W25Q64 JEDEC ID `EF 40 17` |
 | AS5047P | SPI Mode 1；连续发 `0xFFFF` 读角度；数据晚一帧返回 |
 | TMC2209 | 不接 24V 不回应；单线接法要丢弃回显；写完读 IFCNT 确认 |
-| 关键引脚 | STEP PA1（TIM5_CH2）、DIR PD13、RS485 DE PD7、MCU_EN PD14、ENN_FB PD15、HOME PE3、DAC PA4、ADC PA0、编码器 CS PC4、Flash CS PB12（核对状态见规范 §1.2） |
+| 关键引脚 | STEP PA1（TIM5_CH2）、DIR PD13、RS485 DE PD7、MCU_EN PD14、ENN_FB PD15、HOME PE3、DAC PA4、HIL ADC PC0（ADC1_IN10）、板载按键 PA0、编码器 CS PC4、Flash CS PB12（核对状态见规范 §1.2） |
